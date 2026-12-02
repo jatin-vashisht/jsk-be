@@ -75,6 +75,19 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 
 ---
 
+### Frontend connection (jsk-fe, 2 Dec 2026, **uncommitted local changes, not pushed**)
+`jsk-fe` forwards `/api/v1/*` to this backend (`next.config.ts` rewrites, `API_URL` in `jsk-fe/.env.local`), same origin as production behind Caddy. Checked in a visible browser: **22/22 flows pass**.
+
+| Screen | Live from the API | Still demo data ("Preview" tag) |
+|---|---|---|
+| Login → OTP → (change password) → dashboard, logout, route guard | ✅ all | — |
+| Society dashboard (super admin, branch manager, accountant) | ✅ KPIs, chart 6M/1Y, portfolio, recent transactions + tabs, EMIs due | — |
+| Counter dashboard (cashier, loan officer, recovery agent) | ✅ collected / paid out / EMIs due / KYC waiting, branch EMI list, my entries | Work-limit card, To-do list |
+| Start page (data entry) | ✅ | — |
+| Staff list | ✅ list, search/filters/tabs (server-side), stats, seats, export CSV, reset password, disable/enable | Limit columns show "—" |
+| Add staff | ✅ next ID, roles/defaults, branches, managers, create + temporary password dialog, save draft | Photo / ID uploads |
+| Staff profile | ✅ overview, permissions, login activity, today's transactions, reset/disable/enable | Limit history, top up |
+
 ## 3. Skipped for now (pick these up later)
 
 | ID | What was skipped | Why | Unblocked by |
@@ -87,6 +100,11 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-STAFF-2 | Staff photo (webcam/upload) and Aadhaar/PAN copy uploads on Add staff | Needs S3 uploads | Module 13 |
 | SKIP-STAFF-3 | "Approvals pending" KPI on the staff profile | Needs the approvals flows | Modules 9/10 |
 | SKIP-STAFF-4 | "Off today / On leave" duty status | No attendance or leave data in the PRD | Ask the society if needed |
+| SKIP-FE-1 | Edit staff screen (API `PATCH /staff/:staffNo` is ready; the frontend has no edit screen yet) | Not designed in Figma | Design + frontend |
+| SKIP-FE-2 | Re-opening a saved Add-staff draft (`?draft=`) in the frontend (save works) | Frontend work | Frontend |
+| SKIP-FE-3 | Settings → Security change-password dialog still uses the mock (the forced change after a temporary password is live) | Comes with module 5 | Module 5 |
+| SKIP-FE-4 | "Keep me signed in on this device" has no effect (sessions last up to 12 h) | Not in the plan's session rules yet | Decide with the society |
+| SKIP-FE-5 | `npm run lint` in jsk-fe crashes (`hermes-parser` files missing) and `tsc` reports a parse error inside `@types/node` 20.19 | Broken local `node_modules` (pre-existing); a clean `npm install` should fix it | Reinstall jsk-fe dependencies |
 | SKIP-AUTH-5 | Member portal login (member ID + mobile + SMS OTP) | Portal scope (PRD §14 Q10) and SMS provider (D7) are open | Answers to Q10 and D7 |
 | SKIP-AUTH-6 | Step-up approval OTP bound to an action/record/amount | Built with the first approval flow (top-ups or loans) | Module 9 or 10 |
 | SKIP-AUTH-7 | CSRF double-submit token and request rate limiting | SameSite=Lax cookie, JSON-only API, CORS allow-list and password lockout cover the basics now | Before go-live |

@@ -7,9 +7,12 @@ import { ENV, type Env } from './config/env';
 import { DbModule } from './db/db.module';
 import { MailModule } from './infra/mail/mailer';
 import { RedisModule } from './infra/redis/redis.module';
+import { CryptoModule } from './common/crypto.module';
+import { AccessModule } from './modules/access/access.module';
 import { AuditModule } from './modules/audit/audit.service';
 import { AuthModule } from './modules/auth/auth.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { StaffModule } from './modules/staff/staff.module';
 import { HealthController } from './modules/health/health.controller';
 
 @Module({
@@ -35,9 +38,12 @@ import { HealthController } from './modules/health/health.controller';
     DbModule,
     RedisModule,
     MailModule,
+    CryptoModule,
     AuditModule,
+    AccessModule,
     AuthModule,
     DashboardModule,
+    StaffModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_PIPE, useClass: ZodValidationPipe }],

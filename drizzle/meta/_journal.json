@@ -15,6 +15,13 @@
       "when": 1796227940197,
       "tag": "0001_audit_log_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796230415022,
+      "tag": "0002_staff_module",
+      "breakpoints": true
     }
   ]
 }

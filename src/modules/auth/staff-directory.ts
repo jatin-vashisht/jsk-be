@@ -4,6 +4,7 @@ import { DB, type Db } from '../../db/db.module';
 import { roles } from '../access/access.schema';
 import type { RoleCode } from '../access/permissions';
 import { branches } from '../settings/settings.schema';
+import type { LoginHoursPreset } from '../staff/staff-rules';
 import { staff, staffCredentials } from '../staff/staff.schema';
 
 /**
@@ -27,10 +28,13 @@ export class StaffDirectory {
     branchName: branches.name,
     counterLabel: staff.counterLabel,
     startPage: staff.startPage,
+    loginHours: staff.loginHours,
+    mustChangePassword: staffCredentials.mustChange,
+    tempPasswordExpiresAt: staffCredentials.tempPasswordExpiresAt,
   };
 
   private base() {
-    return this.db.select(this.columns).from(staff).innerJoin(roles, eq(roles.code, staff.roleCode)).innerJoin(branches, eq(branches.id, staff.branchId));
+    return this.db.select(this.columns).from(staff).innerJoin(roles, eq(roles.code, staff.roleCode)).innerJoin(branches, eq(branches.id, staff.branchId)).leftJoin(staffCredentials, eq(staffCredentials.staffId, staff.id));
   }
 
   /** By username (any case) or staff ID (any case). */
@@ -39,12 +43,12 @@ export class StaffDirectory {
     const [row] = await this.base()
       .where(or(eq(staff.username, v.toLowerCase()), eq(staff.staffNo, v.toUpperCase())))
       .limit(1);
-    return row ? { ...row, roleCode: row.roleCode as RoleCode } : null;
+    return row ? { ...row, roleCode: row.roleCode as RoleCode, loginHours: row.loginHours as LoginHoursPreset | null, mustChangePassword: row.mustChangePassword ?? false } : null;
   }
 
   async findById(id: string) {
     const [row] = await this.base().where(eq(staff.id, id)).limit(1);
-    return row ? { ...row, roleCode: row.roleCode as RoleCode } : null;
+    return row ? { ...row, roleCode: row.roleCode as RoleCode, loginHours: row.loginHours as LoginHoursPreset | null, mustChangePassword: row.mustChangePassword ?? false } : null;
   }
 
   async credentials(staffId: string) {
@@ -54,6 +58,10 @@ export class StaffDirectory {
 
   async recordPasswordFailure(staffId: string, failedCount: number, lockedUntil: Date | null) {
     await this.db.update(staffCredentials).set({ failedCount, lockedUntil }).where(eq(staffCredentials.staffId, staffId));
+  }
+
+  async setPassword(staffId: string, passwordHash: string, at: Date) {
+    await this.db.update(staffCredentials).set({ passwordHash, mustChange: false, tempPasswordExpiresAt: null, failedCount: 0, lockedUntil: null, changedAt: at }).where(eq(staffCredentials.staffId, staffId));
   }
 
   async clearPasswordFailures(staffId: string) {

@@ -4,6 +4,9 @@ import { z } from 'zod';
  * Every setting the backend reads. Values come from `.env` (local) or the server's environment
  * (production). Switching infrastructure = changing these values; the code never hard-codes hosts.
  */
+/** Development-only key (committed on purpose so `cp .env.example .env` just works). */
+export const DEV_FIELD_KEY = 'ZGV2LW9ubHktZmllbGQta2V5LWRvLW5vdC11c2UhISE=';
+
 const bool = z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' || v === '1');
 const int = (def: number, min = 0) => z.coerce.number().int().min(min).default(def);
 
@@ -45,6 +48,13 @@ export const envSchema = z
     MAIL_FROM: z.string().default('JSK Society <no-reply@jsk.local>'),
 
     SWAGGER_ENABLED: bool.default(true),
+
+    // 32 random bytes, base64. Encrypts Aadhaar/PAN/bank numbers. Back it up with the DB backups.
+    FIELD_ENCRYPTION_KEY: z
+      .string()
+      .default(DEV_FIELD_KEY)
+      .refine((k) => Buffer.from(k, 'base64').length === 32, 'must be 32 random bytes, base64-encoded (openssl rand -base64 32)'),
+    TEMP_PASSWORD_HOURS: int(72, 1),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production') {
@@ -53,6 +63,9 @@ export const envSchema = z
       }
       if (!env.COOKIE_SECURE) {
         ctx.addIssue({ code: 'custom', path: ['COOKIE_SECURE'], message: 'must be true in production (HTTPS only)' });
+      }
+      if (env.FIELD_ENCRYPTION_KEY === DEV_FIELD_KEY) {
+        ctx.addIssue({ code: 'custom', path: ['FIELD_ENCRYPTION_KEY'], message: 'the development key is public; generate a new one for production' });
       }
     }
   });

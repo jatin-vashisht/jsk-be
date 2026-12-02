@@ -36,7 +36,10 @@ Sign in with the username or the staff ID.
 | `sandeep.r` | STF-007 | Recovery Agent | Field · North |
 | `pooja.r` | STF-010 | Data Entry | Head Office |
 
-(+ cashiers `ramesh.c`, `manoj.t`, `vikram.s` and recovery agent `arvind.t`.)
+(+ cashiers `manoj.t`, `vikram.s`, recovery agent `arvind.t`, and `ramesh.c` who is seeded as **disabled** to show that state.)
+Seeded accounts have no login-hours limit so you can test at any time; accounts created through the API must pick one of the three presets.
+
+New staff created through `POST /api/v1/staff` get a temporary password (in the response and emailed to Mailpit). After the OTP they must call `POST /api/v1/auth/password/change` before anything else works.
 
 ### Sign in from a terminal
 ```bash
@@ -90,7 +93,8 @@ src/
     auth/          staff login, OTP (mock/email), sessions, guards
     audit/         append-only audit log
     dashboard/     dashboard read model (6 endpoints)
-    staff/ settings/ members/ accounts/ loans/ cash/   tables so far; their APIs come module by module
+    staff/         staff accounts (17 endpoints), temporary passwords, login hours, drafts
+    settings/ members/ accounts/ loans/ cash/   tables so far; their APIs come module by module
     health/
 drizzle/           SQL migrations
 test/              end-to-end tests + helpers (app, db reset, staff sign-in, data factories)

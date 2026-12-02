@@ -3,6 +3,7 @@ import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { Clock } from '../../common/clock';
 import { AppError } from '../../common/errors';
+import { maskEmail } from '../../common/patterns';
 import { ENV, type Env } from '../../config/env';
 import { DB, type Db } from '../../db/db.module';
 import { otpChallenges, type OtpPurpose, type SubjectType } from './auth.schema';
@@ -23,10 +24,7 @@ const otpError = (status: HttpStatus, code: string, message: string, details?: R
 
 /** Masks "krishna.v@jsk.test" → "k•••@jsk.test" and "9811045672" → "+91 98XXX XX672". */
 export function maskDestination(destination: string): string {
-  if (destination.includes('@')) {
-    const [user, domain] = destination.split('@');
-    return `${user.slice(0, 1)}•••@${domain}`;
-  }
+  if (destination.includes('@')) return maskEmail(destination);
   const d = destination.replace(/\D/g, '').slice(-10);
   return `+91 ${d.slice(0, 2)}XXX XX${d.slice(-3)}`;
 }

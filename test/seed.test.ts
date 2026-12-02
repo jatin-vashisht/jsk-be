@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { seedDemo } from '../src/db/seed/demo';
+import { seedReference } from '../src/db/seed/reference';
 import { SEED_STAFF, seedStaff } from '../src/db/seed/staff';
 import { createTestApp, type TestApp } from './helpers/app';
 import { resetDb } from './helpers/db';
@@ -16,7 +17,7 @@ describe('demo seed data', () => {
   beforeAll(async () => {
     t = await createTestApp();
     const ref = await resetDb(t.db);
-    const staffIds = await seedStaff(t.db, ref, 'Jsk@12345');
+    const staffIds = await seedStaff(t.db, ref, 'Jsk@12345', process.env.FIELD_ENCRYPTION_KEY!);
     await seedDemo(t.db, ref, staffIds, '2026-11-12');
   }, 120_000);
   afterAll(() => t.close());
@@ -26,6 +27,15 @@ describe('demo seed data', () => {
     expect(Number(count)).toBe(SEED_STAFF.length);
     await signIn(t, 'krishna.v', 'Jsk@12345');
     await signIn(t, 'STF-004', 'Jsk@12345');
+    await t.request().post('/api/v1/auth/staff/login').send({ login: 'ramesh.c', password: 'Jsk@12345' }).expect(403); // seeded as disabled
+  });
+
+  it('is safe to run again (no duplicates, same ids)', async () => {
+    const ref = await seedReference(t.db);
+    const again = await seedStaff(t.db, ref, 'Jsk@12345', process.env.FIELD_ENCRYPTION_KEY!);
+    expect(Object.keys(again)).toHaveLength(SEED_STAFF.length);
+    const [{ count }] = await q<{ count: string }>(sql`select count(*) from staff`);
+    expect(Number(count)).toBe(SEED_STAFF.length);
   });
 
   it('every account balance equals the sum of its completed transactions', async () => {

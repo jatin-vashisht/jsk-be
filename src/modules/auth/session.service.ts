@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, gt, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull, ne } from 'drizzle-orm';
 import { Clock } from '../../common/clock';
 import { ENV, type Env } from '../../config/env';
 import { DB, type Db } from '../../db/db.module';
@@ -70,5 +70,15 @@ export class SessionService {
 
   async revoke(id: string, reason: string): Promise<void> {
     await this.db.update(sessions).set({ revokedAt: this.clock.now(), revokedReason: reason }).where(and(eq(sessions.id, id), isNull(sessions.revokedAt)));
+  }
+
+  /** Revokes every open session of a person (optionally keeping one). Returns how many ended. */
+  async revokeAllFor(subject: { type: SubjectType; id: string }, reason: string, exceptSessionId?: string): Promise<number> {
+    const rows = await this.db
+      .update(sessions)
+      .set({ revokedAt: this.clock.now(), revokedReason: reason })
+      .where(and(eq(sessions.subjectType, subject.type), eq(sessions.subjectId, subject.id), isNull(sessions.revokedAt), exceptSessionId ? ne(sessions.id, exceptSessionId) : undefined))
+      .returning({ id: sessions.id });
+    return rows.length;
   }
 }

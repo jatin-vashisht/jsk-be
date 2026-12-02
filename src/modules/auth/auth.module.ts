@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ENV, type Env } from '../../config/env';
-import { AccessService } from '../access/access.service';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { PermissionsGuard, SessionGuard } from './guards';
@@ -17,7 +16,6 @@ import { StaffDirectory } from './staff-directory';
     OtpService,
     SessionService,
     StaffDirectory,
-    AccessService,
     MockOtpSender,
     EmailOtpSender,
     // OTP_PROVIDER picks the delivery channel; nothing else changes.
@@ -26,6 +24,6 @@ import { StaffDirectory } from './staff-directory';
     { provide: APP_GUARD, useClass: SessionGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
   ],
-  exports: [OtpService, AccessService, StaffDirectory],
+  exports: [OtpService, SessionService, StaffDirectory],
 })
 export class AuthModule {}

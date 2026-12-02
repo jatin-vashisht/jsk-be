@@ -4,7 +4,7 @@ import type { AuthContext } from '../../common/auth/auth-context';
 import { Clock } from '../../common/clock';
 import { addDays, daysBetween, monthStart, monthsBack, type IsoDate } from '../../common/dates';
 import { DB, type Db } from '../../db/db.module';
-import { counterLabel, parseArray, statusLabel, txnLabel, type TxnRow } from './dashboard.labels';
+import { counterLabel, parseArray, statusLabel, txnLabel, type TxnRow } from '../cash/txn-labels';
 
 /**
  * Dashboard read model (PRD §5.4). Like Reports, this is a read-only module that aggregates other

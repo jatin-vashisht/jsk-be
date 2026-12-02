@@ -24,7 +24,7 @@ async function main() {
     const ref = await seedReference(db);
     console.log('Reference data: roles, permissions, branches, loan schemes ✔');
 
-    const staffIds = await seedStaff(db, ref, password);
+    const staffIds = await seedStaff(db, ref, password, env.FIELD_ENCRYPTION_KEY);
     if (Object.keys(staffIds).length) {
       console.log(`\nTest staff accounts (password for all: ${password}; OTP in mock mode: ${env.OTP_MOCK_CODE}):`);
       for (const s of SEED_STAFF) console.log(`  ${s.username.padEnd(10)} ${s.staffNo}  ${s.role}`);

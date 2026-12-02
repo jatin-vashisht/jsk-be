@@ -5,7 +5,9 @@ import { ENV, type Env } from '../../config/env';
 import { AccessService } from '../access/access.service';
 import { AuditService } from '../audit/audit.service';
 import { OtpService } from './otp.service';
-import { dummyHash, verifyPassword } from './password';
+import { FieldErrors } from '../../common/errors';
+import { loginHoursLabel, withinLoginHours, type LoginHoursPreset } from '../staff/staff-rules';
+import { dummyHash, hashPassword, verifyPassword } from './password';
 import { SessionService } from './session.service';
 import { StaffDirectory, type StaffRecord } from './staff-directory';
 
@@ -61,6 +63,14 @@ export class AuthService {
       await this.audit.record({ action: 'auth.login.refused', module: 'auth', actor: this.actor(s), reason: `status_${s.status}`, request: meta });
       throw new AppError(HttpStatus.FORBIDDEN, 'ACCOUNT_DISABLED', 'This staff account is disabled. Contact the super admin.');
     }
+    if (creds.mustChange && creds.tempPasswordExpiresAt && creds.tempPasswordExpiresAt.getTime() <= now.getTime()) {
+      await this.audit.record({ action: 'auth.login.refused', module: 'auth', actor: this.actor(s), reason: 'temp_password_expired', request: meta });
+      throw new AppError(HttpStatus.UNAUTHORIZED, 'TEMP_PASSWORD_EXPIRED', 'This temporary password has expired. Ask the super admin to reset it.');
+    }
+    if (!withinLoginHours(s.loginHours, now, this.clock.timeZone)) {
+      await this.audit.record({ action: 'auth.login.refused', module: 'auth', actor: this.actor(s), reason: 'outside_login_hours', request: meta });
+      throw AuthService.outsideHours(s.loginHours!);
+    }
 
     const challenge = await this.otp.issue({ subject: { type: 'staff', id: s.id, name: s.fullName }, purpose: 'login', destination: s.email, ip: meta.ip });
     await this.audit.record({ action: 'auth.login.password_ok', module: 'auth', actor: this.actor(s), record: { type: 'otp_challenge', id: challenge.challengeId }, request: meta });
@@ -86,8 +96,30 @@ export class AuthService {
     await this.audit.record({ action: 'auth.logout', module: 'auth', actor: { type: 'staff', id: staffRecord.id, name: staffRecord.fullName, role: staffRecord.roleCode }, request: { ...meta, sessionId } });
   }
 
+  /** Settings → Security → Change password. Keeps this session, ends all others. */
+  async changePassword(auth: { sessionId: string; staff: { id: string; fullName: string; roleCode: string } }, current: string, next: string, meta: RequestMeta) {
+    const creds = await this.directory.credentials(auth.staff.id);
+    if (!creds || !(await verifyPassword(creds.passwordHash, current))) {
+      throw new FieldErrors({ current: 'Your current password is not right' });
+    }
+    await this.directory.setPassword(auth.staff.id, await hashPassword(next), this.clock.now());
+    const otherSessionsSignedOut = await this.sessions.revokeAllFor({ type: 'staff', id: auth.staff.id }, 'password_changed', auth.sessionId);
+    await this.audit.record({
+      action: 'auth.password.changed',
+      module: 'auth',
+      actor: { type: 'staff', id: auth.staff.id, name: auth.staff.fullName, role: auth.staff.roleCode },
+      after: { otherSessionsSignedOut, wasTemporary: creds.mustChange },
+      request: meta,
+    });
+    return { changed: true, otherSessionsSignedOut };
+  }
+
+  static outsideHours(preset: LoginHoursPreset) {
+    return new AppError(HttpStatus.FORBIDDEN, 'OUTSIDE_LOGIN_HOURS', `You can sign in ${loginHoursLabel(preset)}.`);
+  }
+
   /** The `/auth/me` body (also returned after OTP verification). */
-  static profile(s: Omit<StaffRecord, 'status'>, permissions: Set<string>) {
+  static profile(s: Omit<StaffRecord, 'status' | 'tempPasswordExpiresAt'>, permissions: Set<string>) {
     return {
       user: {
         id: s.id,
@@ -100,6 +132,7 @@ export class AuthService {
         counterLabel: s.counterLabel,
         startPage: s.startPage,
       },
+      mustChangePassword: s.mustChangePassword,
       permissions: [...permissions].sort(),
     };
   }

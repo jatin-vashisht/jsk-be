@@ -1,4 +1,32 @@
-import { ALL_PERMISSIONS, effectivePermissions, ROLE_DEFAULTS, ROLES } from './permissions';
+import { ALL_PERMISSIONS, effectivePermissions, matrixFrom, overridesFor, PERMISSION_MODULES, ROLE_DEFAULTS, ROLES } from './permissions';
+
+describe('permission matrix (Add staff → Permissions)', () => {
+  it('has the 7 modules of the form, each with view/create/edit/approve', () => {
+    expect(PERMISSION_MODULES.map((m) => m.key)).toEqual(['members', 'deposits', 'repayments', 'withdrawals', 'loans', 'reports', 'staff_settings']);
+    const m = matrixFrom(new Set(ROLE_DEFAULTS.CASHIER));
+    expect(m.members).toEqual({ view: true, create: true, edit: false, approve: false });
+    expect(m.staff_settings).toEqual({ view: false, create: false, edit: false, approve: false });
+  });
+
+  it('turns an edited matrix into the minimal grant/revoke overrides vs the role defaults', () => {
+    const m = matrixFrom(new Set(ROLE_DEFAULTS.CASHIER));
+    expect(overridesFor('CASHIER', m)).toEqual([]);
+    m.reports.create = true;
+    m.withdrawals.create = false;
+    expect(overridesFor('CASHIER', m)).toEqual([
+      { permissionKey: 'withdrawals.create', effect: 'revoke' },
+      { permissionKey: 'reports.create', effect: 'grant' },
+    ]);
+  });
+
+  it('round-trips: role defaults + overrides = the edited matrix', () => {
+    const m = matrixFrom(new Set(ROLE_DEFAULTS.LOAN_OFFICER));
+    m.members.create = true;
+    m.loans.approve = true;
+    const effective = effectivePermissions('LOAN_OFFICER', overridesFor('LOAN_OFFICER', m));
+    expect(matrixFrom(effective)).toEqual(m);
+  });
+});
 
 /** PRD §2.2 default matrix: V C E A per module. */
 const prd: Record<string, Record<string, string>> = {

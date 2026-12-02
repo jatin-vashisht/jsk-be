@@ -17,6 +17,16 @@ export class AppError extends HttpException {
   }
 }
 
+/** Field-level errors (shown under the inputs). 400 for bad values, 409 for "already taken". */
+export class FieldErrors extends HttpException {
+  constructor(fieldErrors: Record<string, string>, status: HttpStatus.BAD_REQUEST | HttpStatus.CONFLICT = HttpStatus.BAD_REQUEST) {
+    super(
+      { code: status === HttpStatus.CONFLICT ? 'CONFLICT' : 'VALIDATION_FAILED', message: 'Please correct the highlighted fields.', fieldErrors } satisfies ErrorBody,
+      status,
+    );
+  }
+}
+
 export const Errors = {
   unauthenticated: () => new AppError(HttpStatus.UNAUTHORIZED, 'UNAUTHENTICATED', 'Please sign in to continue.'),
   forbidden: (message = "You don't have permission to do this.") => new AppError(HttpStatus.FORBIDDEN, 'FORBIDDEN', message),

@@ -1,4 +1,6 @@
-import { parseEnv } from './env';
+import { DEV_FIELD_KEY, parseEnv } from './env';
+
+const PROD_KEY = Buffer.alloc(32, 7).toString('base64');
 
 const base = {
   DATABASE_URL: 'postgres://u:p@localhost:5432/db',
@@ -43,12 +45,21 @@ describe('parseEnv', () => {
   });
 
   it('accepts a production configuration that uses email OTP over HTTPS', () => {
-    const env = parseEnv({ ...base, NODE_ENV: 'production', OTP_PROVIDER: 'email', COOKIE_SECURE: 'true', SMTP_HOST: 'smtp-relay.brevo.com', SMTP_PORT: '587' });
+    const env = parseEnv({ ...base, NODE_ENV: 'production', OTP_PROVIDER: 'email', COOKIE_SECURE: 'true', SMTP_HOST: 'smtp-relay.brevo.com', SMTP_PORT: '587', FIELD_ENCRYPTION_KEY: PROD_KEY });
     expect(env.OTP_PROVIDER).toBe('email');
     expect(env.SMTP_PORT).toBe(587);
   });
 
   it('rejects an OTP mock code that is not 6 digits', () => {
     expect(() => parseEnv({ ...base, OTP_MOCK_CODE: '12ab' })).toThrow(/OTP_MOCK_CODE/);
+  });
+
+  it('uses a public development encryption key locally but refuses it in production', () => {
+    expect(parseEnv(base).FIELD_ENCRYPTION_KEY).toBe(DEV_FIELD_KEY);
+    expect(() => parseEnv({ ...base, NODE_ENV: 'production', OTP_PROVIDER: 'email', COOKIE_SECURE: 'true' })).toThrow(/FIELD_ENCRYPTION_KEY/);
+  });
+
+  it('rejects an encryption key that is not 32 bytes', () => {
+    expect(() => parseEnv({ ...base, FIELD_ENCRYPTION_KEY: Buffer.alloc(16).toString('base64') })).toThrow(/FIELD_ENCRYPTION_KEY/);
   });
 });

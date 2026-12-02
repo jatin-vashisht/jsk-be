@@ -1,7 +1,8 @@
 import { inArray } from 'drizzle-orm';
 import { ALL_PERMISSIONS, ROLE_DEFAULTS, ROLES } from '../../modules/access/permissions';
 import { permissions, rolePermissions, roles } from '../../modules/access/access.schema';
-import { branches, loanSchemes } from '../../modules/settings/settings.schema';
+import { branches, loanSchemes, roleDefaultLimits, societySettings } from '../../modules/settings/settings.schema';
+import type { RoleCode } from '../../modules/access/permissions';
 import type { Db } from '../db.module';
 
 /**
@@ -25,6 +26,19 @@ export const LOAN_SCHEMES = [
   { code: 'EMERGENCY', name: 'Emergency', rateBp: 1200, maxAmountPaise: 100_000_00, tenuresMonths: [6, 12, 18], guarantorsRequired: 1 },
 ] as const;
 
+/** PRD §2.3 default daily work limits (Settings → Daily limit rules). 0 = no cash (or no limit for the super admin). */
+export const ROLE_DEFAULT_LIMITS: Record<RoleCode, { daily: number; maxSingle: number }> = {
+  SUPER_ADMIN: { daily: 0, maxSingle: 0 },
+  BRANCH_MANAGER: { daily: 200_000_00, maxSingle: 100_000_00 },
+  CASHIER: { daily: 100_000_00, maxSingle: 50_000_00 },
+  ACCOUNTANT: { daily: 125_000_00, maxSingle: 50_000_00 },
+  LOAN_OFFICER: { daily: 50_000_00, maxSingle: 50_000_00 },
+  RECOVERY_AGENT: { daily: 50_000_00, maxSingle: 25_000_00 },
+  DATA_ENTRY: { daily: 0, maxSingle: 0 },
+};
+
+export const SOCIETY_NAME = 'Jai Shri Vishnu Co-operative Thrift & Credit Society Ltd.';
+
 export type BranchCode = (typeof BRANCHES)[number]['code'];
 export type SchemeCode = (typeof LOAN_SCHEMES)[number]['code'];
 export type ReferenceIds = { branches: Record<BranchCode, string>; schemes: Record<SchemeCode, string> };
@@ -41,12 +55,18 @@ export async function seedReference(db: Db): Promise<ReferenceIds> {
     .onConflictDoNothing();
   await db
     .insert(branches)
-    .values(BRANCHES.map((b) => ({ ...b })))
+    .values(BRANCHES.map((b, i) => ({ ...b, sortOrder: i })))
     .onConflictDoNothing();
   await db
     .insert(loanSchemes)
     .values(LOAN_SCHEMES.map((s) => ({ ...s, tenuresMonths: [...s.tenuresMonths] })))
     .onConflictDoNothing();
+
+  await db
+    .insert(roleDefaultLimits)
+    .values(Object.entries(ROLE_DEFAULT_LIMITS).map(([roleCode, l]) => ({ roleCode, dailyLimitPaise: l.daily, maxSinglePaise: l.maxSingle })))
+    .onConflictDoNothing();
+  await db.insert(societySettings).values({ id: 1, registeredName: SOCIETY_NAME, staffSeatLimit: 15 }).onConflictDoNothing();
 
   const b = await db.select({ id: branches.id, code: branches.code }).from(branches).where(inArray(branches.code, BRANCHES.map((x) => x.code)));
   const s = await db.select({ id: loanSchemes.id, code: loanSchemes.code }).from(loanSchemes).where(inArray(loanSchemes.code, LOAN_SCHEMES.map((x) => x.code)));

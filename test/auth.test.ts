@@ -116,6 +116,13 @@ describe('Staff sign-in (password + OTP) and sessions', () => {
       expect(res.body.code).toBe('OTP_EXPIRED');
     });
 
+    it('refuses the OTP if the account was disabled after the password step', async () => {
+      const { challengeId } = await start('meena.k');
+      await disableStaff(t.db, cashier.id);
+      const res = await t.request().post(VERIFY).send({ challengeId, code: '123456' }).expect(403);
+      expect(res.body.code).toBe('ACCOUNT_DISABLED');
+    });
+
     it('cannot be used twice', async () => {
       const { challengeId } = await start();
       await t.request().post(VERIFY).send({ challengeId, code: '123456' }).expect(200);

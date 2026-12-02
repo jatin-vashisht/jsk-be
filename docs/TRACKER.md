@@ -18,8 +18,8 @@ Work goes module by module. A module is **done** only when everything in the "De
 | 1 | Auth & sessions (staff) | ✅ | Password + OTP (mock 123456 / email), sessions, lockout, audit. Member portal login ⏭️ |
 | 2 | Access control (roles, permissions, per-staff overrides) | ✅ | Matrix from PRD §2.2. Branch scoping ⏭️ |
 | 3 | **Dashboard** (super admin + cashier) | ✅ | 6 endpoints. Work-limit card and to-do list ⏭️ |
-| 4 | Staff (list, add, profile, disable, reset password) | ⬜ | |
-| 5 | Settings (society, branches, schemes, fees, security, limit rules) | ⬜ | |
+| 4 | **Staff** (list, stats, export, add + drafts, profile, edit, disable/enable, reset password, login activity, day's transactions) + change password, temporary passwords, login hours | ✅ | 17 endpoints. Limit columns/tabs ⏭️ (Daily limits module), uploads ⏭️ (Files) |
+| 5 | Settings (my profile, security, notifications; society, branches, schemes, fees, limit rules) | 🔜 | |
 | 6 | Members & KYC (register, approve, profile, edit history, deactivate) | ⬜ | Member approval process is an open question |
 | 7 | Deposit accounts (SB, CD, RD, FD, shares) | ⬜ | |
 | 8 | Cash: PostingService + receipts + double-entry ledger | ⬜ | |
@@ -40,6 +40,27 @@ Work goes module by module. A module is **done** only when everything in the "De
 | 2 Dec 2026 | Foundation, Auth, Access control, Dashboard. Demo seed with 12 test staff accounts. | 82 passing (35 unit, 47 end-to-end against real Postgres/Redis/Mailpit) |
 | 2 Dec 2026 | Dashboard hardening before moving on: empty-database, India-midnight and month-start edge cases; per-person permission overrides; Swagger completeness; demo-data money invariants; error filter, health failure path, OTP email wording, label wording | **130 passing**, coverage 98.5% statements / 93% branches (`npm run test:coverage`) |
 
+| 2 Dec 2026 | **Staff module** (+ change password, temporary passwords that expire, forced change at first sign-in, allowed login hours on every request, Aadhaar/PAN encrypted with AES-256-GCM). Checked live: create → welcome email in Mailpit → first sign-in blocked until the password is changed | **204 passing**, coverage 98.8% statements / 92.7% branches |
+
+### Staff API (module 4)
+All under `/api/v1/staff`, **super admin only** (`superadmin` permission).
+
+| Endpoint | Screen part (PRD §5.29–5.31) |
+|---|---|
+| `GET /?tab=all\|active\|disabled&role=&branchId=&q=&page=&pageSize=10\|25\|50` | Staff list |
+| `GET /stats` | KPI cards: total, active/disabled, drafts, seats used, signed in today (first time and who) |
+| `GET /export.csv` | Export button |
+| `GET /form-options` | Add staff form: next staff ID, seats, 6 roles with default permission grid and default limits, branches, "Reports to" list, login-hour presets |
+| `POST /` | Create staff → temporary password (shown once + emailed) |
+| `GET/POST/PUT/DELETE /drafts[/:id]` | Save draft / continue later (Aadhaar never stored in drafts) |
+| `GET /:staffNo` | Profile: Overview + Permissions tabs (Aadhaar masked, PAN decrypted for the super admin) |
+| `PATCH /:staffNo` | Edit (audited before/after, identity numbers masked in the audit) |
+| `POST /:staffNo/disable` · `/enable` · `/reset-password` | Row menu / profile buttons |
+| `GET /:staffNo/login-activity` | Login activity tab (browser · OS, active/ended/expired) |
+| `GET /:staffNo/transactions?date=` | Today's transactions tab |
+
+Also: `POST /api/v1/auth/password/change` (Settings → Security; replaces a temporary password).
+
 ### Dashboard API (module 3)
 All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`/api/docs`).
 
@@ -59,9 +80,13 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | ID | What was skipped | Why | Unblocked by |
 |---|---|---|---|
 | SKIP-AUTH-1 | One login identifier format. Login accepts **both** username and staff ID (`STF-004`), any case | Decision D13 / PRD §14 Q1 is open | Answer to Q1 |
-| SKIP-AUTH-2 | Allowed login hours, office-network-only login, society-wide inactivity minutes | Needs the Settings module; env defaults are used now (`SESSION_IDLE_MINUTES=30`) | Module 5 |
+| SKIP-AUTH-2 | Office-network-only login and the society-wide inactivity minutes. (**Login hours are done** in module 4.) The office-network flag is stored per staff member but not enforced: there is no screen to enter the office's IP addresses yet | Needs the Settings module; env default `SESSION_IDLE_MINUTES=30` is used now | Module 5 |
 | SKIP-AUTH-3 | New-device sign-in alerts and the "Where you're signed in" device list | Needs `known_devices`, GeoIP file and the Settings/Security screen | Module 5 |
-| SKIP-AUTH-4 | Change password, forced change at first login, admin password reset | Belongs to the Staff module | Module 4 |
+| ~~SKIP-AUTH-4~~ | ~~Change password, forced change at first login, admin password reset~~ | **Done in module 4** | — |
+| SKIP-STAFF-1 | Staff list limit columns (today's limit, used, remaining, status "Limit exhausted / Not topped up / Can't post cash"), the On duty / Limit exhausted / Not topped up / Off today tabs, KPI "Today's limit allotted / used", profile "Limit history" tab and "Top-ups given today" / "This month" KPIs | All come from daily limits and top-ups | Module 9 |
+| SKIP-STAFF-2 | Staff photo (webcam/upload) and Aadhaar/PAN copy uploads on Add staff | Needs S3 uploads | Module 13 |
+| SKIP-STAFF-3 | "Approvals pending" KPI on the staff profile | Needs the approvals flows | Modules 9/10 |
+| SKIP-STAFF-4 | "Off today / On leave" duty status | No attendance or leave data in the PRD | Ask the society if needed |
 | SKIP-AUTH-5 | Member portal login (member ID + mobile + SMS OTP) | Portal scope (PRD §14 Q10) and SMS provider (D7) are open | Answers to Q10 and D7 |
 | SKIP-AUTH-6 | Step-up approval OTP bound to an action/record/amount | Built with the first approval flow (top-ups or loans) | Module 9 or 10 |
 | SKIP-AUTH-7 | CSRF double-submit token and request rate limiting | SameSite=Lax cookie, JSON-only API, CORS allow-list and password lockout cover the basics now | Before go-live |
@@ -93,6 +118,24 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | A8 | A guarantor is "not yet notified" if they guarantee an NPA loan and no notice was sent since its oldest unpaid due date | At-risk alert |
 | A9 | Staff email is required; login and approval OTPs go to email (D7 proposed) | Auth, Staff |
 | A10 | Each staff role's defaults come from PRD §2.2; `dashboard.society` and `cash.post` were added as capabilities | Access |
+| A11 | **Staff seats** count active *and* disabled accounts (the mock shows "12 of 15" with one disabled); drafts don't use a seat | Add staff |
+| A12 | All Staff screens are super-admin only (as in the frontend), although the PRD persona says branch managers "manage branch staff" | Staff permissions |
+| A13 | Temporary passwords are **shown once to the super admin and emailed** (PRD says SMS; D7 moved staff messages to email). They expire after 72 h (`TEMP_PASSWORD_HOURS`) | Add staff, reset |
+| A14 | Default daily limits come from PRD §2.3. ⚖ The Add staff mock suggests ₹75,000 for a recovery agent, the limit-rules screen says ₹50,000; we use ₹50,000 | Add staff |
+| A15 | Staff Aadhaar is stored **encrypted** (full number) and shown as XXXX XXXX 1234 (D5); the form's text "Only the last 4 digits are stored" must change | Add staff |
+| A16 | Changing a staff member's role without giving limits applies the new role's default limit; their custom permission ticks are reset to the new role's defaults | Edit staff |
+| A17 | Username can't be changed after creation (it's the login); staff ID is assigned automatically as the next `STF-###` | Add staff |
+| A18 | The login-hour presets all end by 8 PM, so staff can't work late. Seeded test accounts have **no** restriction so development works at any hour | Login |
+
+## Frontend changes needed (record for the frontend team)
+| ID | Screen | Change |
+|---|---|---|
+| FE-1 | Add staff, My profile | **Email required** (OTP channel); helper text "Sign-in codes are sent to this email" |
+| FE-2 | Login | After OTP, if `mustChangePassword` is true, go straight to a change-password screen (`POST /auth/password/change`); every other call returns `403 PASSWORD_CHANGE_REQUIRED` until then |
+| FE-3 | Add staff | Send codes, not labels: role `CASHIER`, gender `male`, employment `probation`, login hours `tue_sun_10_19`, dates `YYYY-MM-DD`, money in paise; use `GET /staff/form-options` for the lists, next staff ID and role defaults |
+| FE-4 | Add staff | Aadhaar text → "Stored encrypted; only the last 4 digits are ever shown"; temporary password text → "Shown once here and emailed" |
+| FE-5 | Add staff | "Photo / Aadhaar & PAN copies" can't be required until uploads exist (module 13) |
+| FE-6 | Login | Show the API's messages for `OUTSIDE_LOGIN_HOURS`, `TEMP_PASSWORD_EXPIRED`, `ACCOUNT_LOCKED`, `ACCOUNT_DISABLED` |
 
 ## Tech decisions taken while building
 | Decision | Why |

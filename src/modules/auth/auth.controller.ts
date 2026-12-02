@@ -2,9 +2,9 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Post, Req, Res } f
 import { ApiCookieAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { AuthContext } from '../../common/auth/auth-context';
-import { CurrentAuth, Public } from '../../common/auth/decorators';
+import { AllowWhilePasswordChangePending, CurrentAuth, Public } from '../../common/auth/decorators';
 import { ENV, type Env } from '../../config/env';
-import { OtpChallengeDto, ProfileDto, ResendOtpDto, StaffLoginDto, VerifyOtpDto } from './auth.dto';
+import { ChangePasswordDto, ChangePasswordResultDto, OtpChallengeDto, ProfileDto, ResendOtpDto, StaffLoginDto, VerifyOtpDto } from './auth.dto';
 import { AuthService, type RequestMeta } from './auth.service';
 
 const meta = (req: Request, sessionId?: string): RequestMeta => ({ ip: req.ip ?? null, userAgent: req.get('user-agent') ?? null, sessionId: sessionId ?? null });
@@ -53,6 +53,7 @@ export class AuthController {
   }
 
   @Get('me')
+  @AllowWhilePasswordChangePending()
   @ApiCookieAuth()
   @ApiOperation({ summary: 'The signed-in staff member, role, branch and effective permissions' })
   @ApiOkResponse({ type: ProfileDto })
@@ -61,11 +62,22 @@ export class AuthController {
   }
 
   @Post('logout')
+  @AllowWhilePasswordChangePending()
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiCookieAuth()
   @ApiOperation({ summary: 'End this session and clear the cookie' })
   async logout(@CurrentAuth() auth: AuthContext, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     await this.auth.logout(auth.sessionId, auth.staff, meta(req, auth.sessionId));
     res.clearCookie(this.env.SESSION_COOKIE_NAME, { httpOnly: true, secure: this.env.COOKIE_SECURE, sameSite: 'lax', path: '/' });
+  }
+
+  @Post('password/change')
+  @HttpCode(HttpStatus.OK)
+  @AllowWhilePasswordChangePending()
+  @ApiCookieAuth()
+  @ApiOperation({ summary: 'Change my password (also how a temporary password is replaced). Other devices are signed out' })
+  @ApiOkResponse({ type: ChangePasswordResultDto })
+  changePassword(@CurrentAuth() auth: AuthContext, @Body() body: ChangePasswordDto, @Req() req: Request) {
+    return this.auth.changePassword(auth, body.current, body.next, meta(req, auth.sessionId));
   }
 }

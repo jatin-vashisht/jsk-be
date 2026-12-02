@@ -33,17 +33,21 @@ describe('OpenAPI document (/api/docs-json)', () => {
     }
   });
 
-  it('every JSON-returning route documents its response schema', () => {
+  it('every route documents its success response and its schema (JSON, CSV…)', () => {
     for (const [key, op] of ops) {
-      if (key === 'post /api/v1/auth/logout') {
-        expect(Object.keys(op.responses)).toContain('204');
-        continue;
-      }
+      if (op.responses['204']) continue; // no body
       const ok = op.responses['200'] ?? op.responses['201'];
       expect(ok, `${key} has no 2xx response`).toBeDefined();
       if (key === 'get /api/v1/health') continue;
-      expect(ok.content?.['application/json']?.schema, `${key} has no response schema`).toBeDefined();
+      const schemas = Object.values(ok.content ?? {}).map((c) => c.schema);
+      expect(schemas.some(Boolean), `${key} has no response schema`).toBe(true);
     }
+  });
+
+  it('documents the Staff module (all super-admin routes)', () => {
+    const staffOps = ops.filter(([k]) => k.includes('/api/v1/staff'));
+    expect(staffOps.length).toBeGreaterThanOrEqual(15);
+    expect(staffOps.every(([, op]) => op.tags?.includes('Staff'))).toBe(true);
   });
 
   it('marks every non-public route as needing the session cookie', () => {

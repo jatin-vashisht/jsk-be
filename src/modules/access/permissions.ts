@@ -59,6 +59,33 @@ export const ROLE_DEFAULTS: Record<RoleCode, string[]> = {
 
 export type PermissionOverride = { permissionKey: string; effect: 'grant' | 'revoke' };
 
+/** The 7 module rows of the Add staff → Permissions grid, in form order. */
+export const PERMISSION_MODULES = Object.entries(MODULES).map(([key, label]) => ({ key: key as ModuleKey, label }));
+export const PERMISSION_ACTIONS = Object.keys(ACTIONS) as (keyof typeof ACTIONS)[];
+export type PermissionMatrix = Record<ModuleKey, Record<keyof typeof ACTIONS, boolean>>;
+
+/** The grid view (module → view/create/edit/approve) of a permission set. */
+export function matrixFrom(perms: Set<string>): PermissionMatrix {
+  return Object.fromEntries(
+    PERMISSION_MODULES.map((m) => [m.key, Object.fromEntries(PERMISSION_ACTIONS.map((a) => [a, perms.has(`${m.key}.${a}`)]))]),
+  ) as PermissionMatrix;
+}
+
+/** Minimal grant/revoke list that turns the role's defaults into `matrix` (capabilities untouched). */
+export function overridesFor(role: RoleCode, matrix: PermissionMatrix, roleDefaults: string[] = ROLE_DEFAULTS[role]): PermissionOverride[] {
+  const defaults = new Set(roleDefaults);
+  const out: PermissionOverride[] = [];
+  for (const m of PERMISSION_MODULES) {
+    for (const a of PERMISSION_ACTIONS) {
+      const key = `${m.key}.${a}`;
+      const wanted = matrix[m.key][a];
+      if (wanted && !defaults.has(key)) out.push({ permissionKey: key, effect: 'grant' });
+      if (!wanted && defaults.has(key)) out.push({ permissionKey: key, effect: 'revoke' });
+    }
+  }
+  return out;
+}
+
 /** Role defaults ± per-staff overrides. `roleDefaults` lets callers pass the DB copy. */
 export function effectivePermissions(role: RoleCode, overrides: PermissionOverride[] = [], roleDefaults: string[] = ROLE_DEFAULTS[role]): Set<string> {
   const set = new Set(roleDefaults);

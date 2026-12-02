@@ -1,8 +1,8 @@
-import { counterLabel, parseArray, statusLabel, txnLabel } from './dashboard.labels';
+import { counterLabel, parseArray, statusLabel, txnLabel } from './txn-labels';
 
 const s = (type: string, status = 'completed', amount = '100', emi: string | null = null) => statusLabel({ type, status, amount_paise: amount, loan_emi_paise: emi });
 
-describe('dashboard labels', () => {
+describe('transaction labels', () => {
   it.each([
     [{ type: 'deposit', product: 'SB' }, 'Savings Deposit'],
     [{ type: 'deposit', product: 'CD' }, 'Compulsory Deposit'],

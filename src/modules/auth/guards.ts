@@ -1,29 +1,37 @@
-import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
+import { type CanActivate, type ExecutionContext, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import type { AuthContext } from '../../common/auth/auth-context';
-import { IS_PUBLIC, REQUIRED_PERMISSIONS } from '../../common/auth/decorators';
-import { Errors } from '../../common/errors';
+import { ALLOW_PASSWORD_CHANGE_PENDING, IS_PUBLIC, REQUIRED_PERMISSIONS } from '../../common/auth/decorators';
+import { Clock } from '../../common/clock';
+import { AppError, Errors } from '../../common/errors';
 import { ENV, type Env } from '../../config/env';
 import { AccessService } from '../access/access.service';
+import { withinLoginHours } from '../staff/staff-rules';
+import { AuthService } from './auth.service';
 import { SessionService } from './session.service';
 import { StaffDirectory } from './staff-directory';
 
 type AuthedRequest = Request & { auth?: AuthContext };
 
-/** Every route needs a live staff session unless marked @Public(). */
+/**
+ * Every route needs a live staff session unless marked @Public(). Also enforces, on every request:
+ * the account is active, the allowed login hours, and a pending temporary-password change.
+ */
 @Injectable()
 export class SessionGuard implements CanActivate {
   constructor(
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(ENV) private readonly env: Env,
+    @Inject(Clock) private readonly clock: Clock,
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(StaffDirectory) private readonly directory: StaffDirectory,
     @Inject(AccessService) private readonly access: AccessService,
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
-    if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [ctx.getHandler(), ctx.getClass()])) return true;
+    const targets = [ctx.getHandler(), ctx.getClass()];
+    if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
     const req = ctx.switchToHttp().getRequest<AuthedRequest>();
     const token: unknown = req.cookies?.[this.env.SESSION_COOKIE_NAME];
     if (typeof token !== 'string' || !token) throw Errors.unauthenticated();
@@ -35,7 +43,15 @@ export class SessionGuard implements CanActivate {
       await this.sessions.revoke(session.id, 'staff_not_active');
       throw Errors.unauthenticated();
     }
-    const { status: _status, ...staffFields } = s;
+    if (!withinLoginHours(s.loginHours, this.clock.now(), this.clock.timeZone)) {
+      await this.sessions.revoke(session.id, 'outside_login_hours');
+      const e = AuthService.outsideHours(s.loginHours!);
+      throw new AppError(HttpStatus.UNAUTHORIZED, 'OUTSIDE_LOGIN_HOURS', (e.getResponse() as { message: string }).message);
+    }
+    if (s.mustChangePassword && !this.reflector.getAllAndOverride<boolean>(ALLOW_PASSWORD_CHANGE_PENDING, targets)) {
+      throw new AppError(HttpStatus.FORBIDDEN, 'PASSWORD_CHANGE_REQUIRED', 'Change your temporary password to continue.');
+    }
+    const { status: _status, tempPasswordExpiresAt: _t, ...staffFields } = s;
     req.auth = { sessionId: session.id, staff: staffFields, permissions: await this.access.permissionsFor(s.id, s.roleCode) };
     return true;
   }

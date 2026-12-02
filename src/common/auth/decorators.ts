@@ -3,9 +3,13 @@ import type { AuthContext } from './auth-context';
 
 export const IS_PUBLIC = 'auth:isPublic';
 export const REQUIRED_PERMISSIONS = 'auth:requiredPermissions';
+export const ALLOW_PASSWORD_CHANGE_PENDING = 'auth:allowPasswordChangePending';
 
 /** No sign-in needed (health check, login endpoints). Everything else requires a session. */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
+
+/** Reachable while a temporary password still has to be changed (me, logout, change password). */
+export const AllowWhilePasswordChangePending = () => SetMetadata(ALLOW_PASSWORD_CHANGE_PENDING, true);
 
 /** The signed-in staff member must hold every listed permission key. */
 export const RequirePermissions = (...keys: string[]) => SetMetadata(REQUIRED_PERMISSIONS, keys);

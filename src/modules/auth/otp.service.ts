@@ -1,0 +1,161 @@
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { Clock } from '../../common/clock';
+import { AppError } from '../../common/errors';
+import { ENV, type Env } from '../../config/env';
+import { DB, type Db } from '../../db/db.module';
+import { otpChallenges, type OtpPurpose, type SubjectType } from './auth.schema';
+import { OtpSender } from './otp-sender';
+
+type Challenge = typeof otpChallenges.$inferSelect;
+
+export type IssueOtp = {
+  subject: { type: SubjectType; id: string; name: string };
+  purpose: OtpPurpose;
+  destination: string; // email now; mobile when SMS arrives
+  context?: Record<string, unknown>;
+  actionText?: string;
+  ip?: string | null;
+};
+
+const otpError = (status: HttpStatus, code: string, message: string, details?: Record<string, unknown>) => new AppError(status, code, message, details);
+
+/** Masks "krishna.v@jsk.test" → "k•••@jsk.test" and "9811045672" → "+91 98XXX XX672". */
+export function maskDestination(destination: string): string {
+  if (destination.includes('@')) {
+    const [user, domain] = destination.split('@');
+    return `${user.slice(0, 1)}•••@${domain}`;
+  }
+  const d = destination.replace(/\D/g, '').slice(-10);
+  return `+91 ${d.slice(0, 2)}XXX XX${d.slice(-3)}`;
+}
+
+/**
+ * One-time codes for login and approvals. The code is stored only as a hash bound to the
+ * challenge id, expires after OTP_TTL_SECONDS, allows OTP_MAX_ATTEMPTS tries and is single-use.
+ */
+@Injectable()
+export class OtpService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(ENV) private readonly env: Env,
+    @Inject(Clock) private readonly clock: Clock,
+    @Inject(OtpSender) private readonly sender: OtpSender,
+  ) {}
+
+  private newCode(): string {
+    return this.env.OTP_PROVIDER === 'mock' ? this.env.OTP_MOCK_CODE : String(randomInt(0, 1_000_000)).padStart(6, '0');
+  }
+
+  private hash(challengeId: string, code: string): string {
+    return createHash('sha256').update(`${challengeId}:${code}`).digest('hex');
+  }
+
+  private expiry(): Date {
+    return new Date(this.clock.now().getTime() + this.env.OTP_TTL_SECONDS * 1000);
+  }
+
+  async issue(input: IssueOtp) {
+    const code = this.newCode();
+    const [challenge] = await this.db
+      .insert(otpChallenges)
+      .values({
+        subjectType: input.subject.type,
+        subjectId: input.subject.id,
+        purpose: input.purpose,
+        channel: this.sender.channel,
+        provider: this.sender.provider,
+        destinationMasked: maskDestination(input.destination),
+        context: { ...(input.context ?? {}), destination: input.destination, recipientName: input.subject.name, actionText: input.actionText ?? null },
+        expiresAt: this.expiry(),
+        lastSentAt: this.clock.now(),
+        ip: input.ip ?? null,
+      })
+      .returning();
+    await this.db.update(otpChallenges).set({ codeHash: this.hash(challenge.id, code) }).where(eq(otpChallenges.id, challenge.id));
+    await this.deliver(challenge, code);
+    return this.publicView(challenge);
+  }
+
+  async resend(challengeId: string) {
+    const c = await this.find(challengeId);
+    this.assertUsable(c);
+    const now = this.clock.now();
+    const waitMs = c.lastSentAt.getTime() + this.env.OTP_RESEND_AFTER_SECONDS * 1000 - now.getTime();
+    if (waitMs > 0) {
+      throw otpError(HttpStatus.TOO_MANY_REQUESTS, 'OTP_RESEND_TOO_SOON', 'Please wait before asking for a new code.', { retryAfterSeconds: Math.ceil(waitMs / 1000) });
+    }
+    if (c.resendCount >= this.env.OTP_MAX_RESENDS) {
+      throw otpError(HttpStatus.TOO_MANY_REQUESTS, 'OTP_RESEND_LIMIT', 'Too many codes sent. Start signing in again.');
+    }
+    const code = this.newCode();
+    const [updated] = await this.db
+      .update(otpChallenges)
+      .set({ codeHash: this.hash(c.id, code), expiresAt: this.expiry(), attempts: 0, resendCount: c.resendCount + 1, lastSentAt: now })
+      .where(eq(otpChallenges.id, c.id))
+      .returning();
+    await this.deliver(updated, code);
+    return this.publicView(updated);
+  }
+
+  /** Checks the code; on success marks the challenge used and returns it. */
+  async verify(challengeId: string, code: string, purpose: OtpPurpose): Promise<Challenge> {
+    const c = await this.find(challengeId);
+    if (c.purpose !== purpose) throw this.invalidChallenge();
+    this.assertUsable(c);
+    const expected = Buffer.from(c.codeHash ?? '', 'hex');
+    const given = Buffer.from(this.hash(c.id, code), 'hex');
+    if (expected.length !== given.length || !timingSafeEqual(expected, given)) {
+      const attempts = c.attempts + 1;
+      await this.db.update(otpChallenges).set({ attempts }).where(eq(otpChallenges.id, c.id));
+      const left = this.env.OTP_MAX_ATTEMPTS - attempts;
+      if (left <= 0) throw this.tooManyAttempts();
+      throw otpError(HttpStatus.UNAUTHORIZED, 'OTP_INVALID', 'That code is not right. Please check and try again.', { attemptsLeft: left });
+    }
+    const [used] = await this.db.update(otpChallenges).set({ consumedAt: this.clock.now() }).where(eq(otpChallenges.id, c.id)).returning();
+    return used;
+  }
+
+  private async find(id: string): Promise<Challenge> {
+    const [c] = await this.db.select().from(otpChallenges).where(eq(otpChallenges.id, id)).limit(1);
+    if (!c) throw this.invalidChallenge();
+    return c;
+  }
+
+  private assertUsable(c: Challenge) {
+    if (c.consumedAt) throw otpError(HttpStatus.UNAUTHORIZED, 'OTP_ALREADY_USED', 'This code has already been used. Start signing in again.');
+    if (c.attempts >= this.env.OTP_MAX_ATTEMPTS) throw this.tooManyAttempts();
+    if (c.expiresAt.getTime() <= this.clock.now().getTime()) throw otpError(HttpStatus.UNAUTHORIZED, 'OTP_EXPIRED', 'This code has expired. Ask for a new one.');
+  }
+
+  private tooManyAttempts() {
+    return otpError(HttpStatus.TOO_MANY_REQUESTS, 'OTP_TOO_MANY_ATTEMPTS', 'Too many wrong codes. Start signing in again.');
+  }
+
+  private invalidChallenge() {
+    return otpError(HttpStatus.UNAUTHORIZED, 'OTP_CHALLENGE_INVALID', 'This sign-in attempt is not valid any more. Start again.');
+  }
+
+  private async deliver(c: Challenge, code: string) {
+    const ctx = (c.context ?? {}) as { destination?: string; recipientName?: string; actionText?: string | null };
+    await this.sender.send({
+      to: ctx.destination ?? '',
+      code,
+      purpose: c.purpose,
+      recipientName: ctx.recipientName ?? '',
+      expiresInMinutes: Math.round(this.env.OTP_TTL_SECONDS / 60),
+      actionText: ctx.actionText ?? undefined,
+    });
+  }
+
+  private publicView(c: Challenge) {
+    return {
+      challengeId: c.id,
+      channel: c.channel,
+      destinationMasked: c.destinationMasked,
+      expiresInSeconds: this.env.OTP_TTL_SECONDS,
+      resendAfterSeconds: this.env.OTP_RESEND_AFTER_SECONDS,
+    };
+  }
+}

@@ -1,0 +1,3 @@
+# Keep LF everywhere (Linux containers, SQL migrations, shell scripts).
+* text=auto eol=lf
+*.png binary

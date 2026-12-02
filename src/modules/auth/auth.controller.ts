@@ -1,0 +1,71 @@
+import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Post, Req, Res } from '@nestjs/common';
+import { ApiCookieAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Request, Response } from 'express';
+import type { AuthContext } from '../../common/auth/auth-context';
+import { CurrentAuth, Public } from '../../common/auth/decorators';
+import { ENV, type Env } from '../../config/env';
+import { OtpChallengeDto, ProfileDto, ResendOtpDto, StaffLoginDto, VerifyOtpDto } from './auth.dto';
+import { AuthService, type RequestMeta } from './auth.service';
+
+const meta = (req: Request, sessionId?: string): RequestMeta => ({ ip: req.ip ?? null, userAgent: req.get('user-agent') ?? null, sessionId: sessionId ?? null });
+
+@ApiTags('Auth')
+@Controller('auth')
+export class AuthController {
+  constructor(
+    @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(ENV) private readonly env: Env,
+  ) {}
+
+  @Public()
+  @Post('staff/login')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Step 1: staff ID or username + password → an OTP is sent (mock: always 123456)' })
+  @ApiOkResponse({ type: OtpChallengeDto })
+  startLogin(@Body() body: StaffLoginDto, @Req() req: Request) {
+    return this.auth.startStaffLogin(body.login, body.password, meta(req));
+  }
+
+  @Public()
+  @Post('staff/otp/verify')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Step 2: the 6-digit code → session cookie + profile' })
+  @ApiOkResponse({ type: ProfileDto })
+  async verify(@Body() body: VerifyOtpDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const { token, profile } = await this.auth.verifyStaffOtp(body.challengeId, body.code, meta(req));
+    res.cookie(this.env.SESSION_COOKIE_NAME, token, {
+      httpOnly: true,
+      secure: this.env.COOKIE_SECURE,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: this.env.SESSION_ABSOLUTE_HOURS * 3_600_000,
+    });
+    return profile;
+  }
+
+  @Public()
+  @Post('otp/resend')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send a new code for the same sign-in attempt (after 30 s; at most 3 times)' })
+  @ApiOkResponse({ type: OtpChallengeDto })
+  resend(@Body() body: ResendOtpDto) {
+    return this.auth.resendOtp(body.challengeId);
+  }
+
+  @Get('me')
+  @ApiCookieAuth()
+  @ApiOperation({ summary: 'The signed-in staff member, role, branch and effective permissions' })
+  @ApiOkResponse({ type: ProfileDto })
+  me(@CurrentAuth() auth: AuthContext) {
+    return AuthService.profile(auth.staff, auth.permissions);
+  }
+
+  @Post('logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiCookieAuth()
+  @ApiOperation({ summary: 'End this session and clear the cookie' })
+  async logout(@CurrentAuth() auth: AuthContext, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    await this.auth.logout(auth.sessionId, auth.staff, meta(req, auth.sessionId));
+    res.clearCookie(this.env.SESSION_COOKIE_NAME, { httpOnly: true, secure: this.env.COOKIE_SECURE, sameSite: 'lax', path: '/' });
+  }
+}

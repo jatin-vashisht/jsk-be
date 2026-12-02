@@ -1,0 +1,45 @@
+import { Module } from '@nestjs/common';
+import { APP_PIPE } from '@nestjs/core';
+import { LoggerModule } from 'nestjs-pino';
+import { ZodValidationPipe } from 'nestjs-zod';
+import { ConfigModule } from './config/config.module';
+import { ENV, type Env } from './config/env';
+import { DbModule } from './db/db.module';
+import { MailModule } from './infra/mail/mailer';
+import { RedisModule } from './infra/redis/redis.module';
+import { AuditModule } from './modules/audit/audit.service';
+import { AuthModule } from './modules/auth/auth.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { HealthController } from './modules/health/health.controller';
+
+@Module({
+  imports: [
+    ConfigModule,
+    LoggerModule.forRootAsync({
+      inject: [ENV],
+      useFactory: (env: Env) => ({
+        pinoHttp: {
+          level: env.LOG_LEVEL,
+          // Never log credentials, OTPs or session cookies.
+          redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]', 'req.body.password', 'req.body.code'],
+          transport: env.NODE_ENV === 'development' ? { target: 'pino-pretty', options: { singleLine: true } } : undefined,
+          autoLogging: env.NODE_ENV !== 'test' ? { ignore: (req) => req.url === '/api/v1/health' } : false,
+          // One short line per request: method, path, status, time. No headers, no bodies.
+          serializers: {
+            req: (req: { id: unknown; method: string; url: string }) => ({ id: req.id, method: req.method, url: req.url }),
+            res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
+          },
+        },
+      }),
+    }),
+    DbModule,
+    RedisModule,
+    MailModule,
+    AuditModule,
+    AuthModule,
+    DashboardModule,
+  ],
+  controllers: [HealthController],
+  providers: [{ provide: APP_PIPE, useClass: ZodValidationPipe }],
+})
+export class AppModule {}

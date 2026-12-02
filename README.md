@@ -1,0 +1,104 @@
+# JSK Society CRM: backend (`jsk-be`)
+
+API for the Jai Shri Vishnu Co-operative Thrift & Credit Society staff console
+(frontend: [`../jsk-fe`](../jsk-fe)). NestJS 11 modular monolith · PostgreSQL 16 (Drizzle ORM) ·
+Redis 7 · zod · Vitest. Plan and PRD: [`../docs`](../docs). Progress and skipped items:
+[`docs/TRACKER.md`](docs/TRACKER.md).
+
+## Run it locally
+
+Needs Node 22.12+ and Docker Desktop.
+
+```bash
+cp .env.example .env          # defaults work as-is for local development
+npm install
+npm run infra:up              # Postgres, Redis, Mailpit in Docker (waits until healthy)
+npm run db:reset              # create tables + test accounts + demo data (dev DB only)
+npm run dev                   # API on http://localhost:4000/api/v1 (reloads on change)
+```
+
+- **API docs (Swagger):** http://localhost:4000/api/docs
+- **Mailpit inbox** (emails the app sends locally): http://localhost:8025
+- Stop the containers: `npm run infra:down` (data is kept; `db:reset` wipes the dev DB)
+
+### Test accounts (created by `npm run db:seed`)
+Password for all: `Jsk@12345` (`SEED_STAFF_PASSWORD`). OTP: **`123456`** while `OTP_PROVIDER=mock`.
+Sign in with the username or the staff ID.
+
+| Username | Staff ID | Role | Branch |
+|---|---|---|---|
+| `krishna.v` | STF-001 | Super Admin | Head Office |
+| `priya.s` | STF-002 | Branch Manager | Head Office |
+| `meena.k` | STF-004 | Cashier (Counter 1) | Head Office |
+| `rahul.s` | STF-005 | Cashier (Counter 1) | Badli Branch |
+| `neha.g` | STF-008 | Accountant | Head Office |
+| `sunita.b` | STF-012 | Loan Officer | Head Office |
+| `sandeep.r` | STF-007 | Recovery Agent | Field · North |
+| `pooja.r` | STF-010 | Data Entry | Head Office |
+
+(+ cashiers `ramesh.c`, `manoj.t`, `vikram.s` and recovery agent `arvind.t`.)
+
+### Sign in from a terminal
+```bash
+curl -s -H 'Content-Type: application/json' -d '{"login":"krishna.v","password":"Jsk@12345"}' \
+  http://localhost:4000/api/v1/auth/staff/login            # → { challengeId, ... }
+curl -s -c jar.txt -H 'Content-Type: application/json' \
+  -d '{"challengeId":"<id>","code":"123456"}' http://localhost:4000/api/v1/auth/staff/otp/verify
+curl -s -b jar.txt http://localhost:4000/api/v1/dashboard/summary
+```
+
+## Tests (test-driven: write the test first)
+```bash
+npm test             # unit specs (src/**/*.spec.ts) + end-to-end tests (test/**/*.test.ts)
+npm run typecheck
+npm run build
+```
+End-to-end tests boot the real app against the real Postgres/Redis/Mailpit containers, using a
+**separate database** (`jsk_crm_test`) that is wiped at the start of every run. Your dev data is never touched.
+
+## Moving to other infrastructure = change `.env` only
+Every host, credential and provider is read from the environment and validated at start-up
+(`src/config/env.ts`). The app refuses to start with unsafe production settings (mock OTP, insecure cookies).
+
+| Concern | Local (now) | Production (EC2 / AWS / Brevo) |
+|---|---|---|
+| Database | `DATABASE_URL=postgres://jsk:…@localhost:5432/jsk_crm` | the Postgres container on EC2 |
+| Redis | `REDIS_URL=redis://localhost:6379/0` | the Redis container on EC2 |
+| OTP | `OTP_PROVIDER=mock` (always 123456) | `OTP_PROVIDER=email` (random code by email) |
+| Email | `SMTP_HOST=localhost SMTP_PORT=1025` (Mailpit) | `SMTP_HOST=smtp-relay.brevo.com SMTP_PORT=587 SMTP_USER/SMTP_PASSWORD` |
+| Cookies | `COOKIE_SECURE=false` | `COOKIE_SECURE=true` (HTTPS) |
+| CORS | `CORS_ORIGINS=http://localhost:3000` | `https://crm.<domain>` |
+
+## Database changes
+Each module owns its tables in `src/modules/<module>/<module>.schema.ts`.
+```bash
+npm run db:generate -- --name <what_changed>   # writes SQL to drizzle/ from the schema files
+npm run db:migrate                             # applies it
+```
+Hand-written SQL (triggers etc.): `npx drizzle-kit generate --custom --name <name>`, then edit the file.
+
+## Layout
+```
+src/
+  main.ts, app.module.ts, app.setup.ts   bootstrap, global pipes/filters/guards, Swagger
+  config/          env schema (zod) — the only place settings are read
+  common/          clock (business dates), dates, ids (UUID v7), errors, auth decorators
+  db/              Drizzle setup, migrator, seed (reference data, test staff, demo data)
+  infra/           redis, mail (SMTP)
+  modules/
+    access/        roles, permission keys, role defaults, effective permissions
+    auth/          staff login, OTP (mock/email), sessions, guards
+    audit/         append-only audit log
+    dashboard/     dashboard read model (6 endpoints)
+    staff/ settings/ members/ accounts/ loans/ cash/   tables so far; their APIs come module by module
+    health/
+drizzle/           SQL migrations
+test/              end-to-end tests + helpers (app, db reset, staff sign-in, data factories)
+docker-compose.yml Postgres, Redis, Mailpit
+```
+
+## API conventions
+- Base path `/api/v1`; JSON only; session cookie `jsk_sid` (HttpOnly, SameSite=Lax).
+- Money: integer **paise** in fields ending `Paise`. Rates: basis points (`1200` = 12%). Dates: `YYYY-MM-DD` (Asia/Kolkata).
+- Errors: `{ "code": "STABLE_CODE", "message": "Plain English", "fieldErrors"?: {...}, "details"?: {...} }`.
+- Every route needs a session unless marked `@Public()`; permissions via `@RequirePermissions('key')`.

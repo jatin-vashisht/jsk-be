@@ -5,9 +5,13 @@ import type { AuthContext } from '../../common/auth/auth-context';
 import { AllowWhilePasswordChangePending, CurrentAuth, Public } from '../../common/auth/decorators';
 import { ENV, type Env } from '../../config/env';
 import { ChangePasswordDto, ChangePasswordResultDto, OtpChallengeDto, ProfileDto, ResendOtpDto, StaffLoginDto, VerifyOtpDto } from './auth.dto';
-import { AuthService, type RequestMeta } from './auth.service';
+import { requestMeta } from '../../common/request-meta';
+import { AuthService } from './auth.service';
+import { newDeviceId, validDeviceId } from './device';
 
-const meta = (req: Request, sessionId?: string): RequestMeta => ({ ip: req.ip ?? null, userAgent: req.get('user-agent') ?? null, sessionId: sessionId ?? null });
+const DEVICE_COOKIE_DAYS = 400; // the longest browsers allow
+
+const meta = requestMeta;
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -29,10 +33,11 @@ export class AuthController {
   @Public()
   @Post('staff/otp/verify')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Step 2: the 6-digit code → session cookie + profile' })
+  @ApiOperation({ summary: 'Step 2: the 6-digit code → session cookie + profile (also remembers this browser for new-device alerts)' })
   @ApiOkResponse({ type: ProfileDto })
   async verify(@Body() body: VerifyOtpDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const { token, profile } = await this.auth.verifyStaffOtp(body.challengeId, body.code, meta(req));
+    const deviceId = validDeviceId(req.cookies?.[this.env.DEVICE_COOKIE_NAME]) ?? newDeviceId();
+    const { token, profile } = await this.auth.verifyStaffOtp(body.challengeId, body.code, { ...meta(req), deviceId });
     res.cookie(this.env.SESSION_COOKIE_NAME, token, {
       httpOnly: true,
       secure: this.env.COOKIE_SECURE,
@@ -40,6 +45,7 @@ export class AuthController {
       path: '/',
       maxAge: this.env.SESSION_ABSOLUTE_HOURS * 3_600_000,
     });
+    res.cookie(this.env.DEVICE_COOKIE_NAME, deviceId, { httpOnly: true, secure: this.env.COOKIE_SECURE, sameSite: 'lax', path: '/', maxAge: DEVICE_COOKIE_DAYS * 86_400_000 });
     return profile;
   }
 

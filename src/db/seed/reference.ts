@@ -1,13 +1,13 @@
 import { inArray } from 'drizzle-orm';
 import { ALL_PERMISSIONS, ROLE_DEFAULTS, ROLES } from '../../modules/access/permissions';
 import { permissions, rolePermissions, roles } from '../../modules/access/access.schema';
-import { branches, loanSchemes, roleDefaultLimits, societySettings } from '../../modules/settings/settings.schema';
+import { branches, depositSchemes, limitRules, loanSchemes, roleDefaultLimits, societySettings } from '../../modules/settings/settings.schema';
 import type { RoleCode } from '../../modules/access/permissions';
 import type { Db } from '../db.module';
 
 /**
- * Reference data every environment needs: roles, permission keys, role defaults, branches and
- * loan schemes. Idempotent (safe to run again). Values come from the PRD and the frontend mock;
+ * Reference data every environment needs: roles, permission keys, role defaults, branches,
+ * loan and deposit schemes, society settings and limit rules. Idempotent (safe to run again). Values come from the PRD and the frontend mock;
  * rates and limits are ⚖ to be confirmed by the society (open questions in docs/TRACKER.md).
  */
 export const BRANCHES = [
@@ -24,6 +24,14 @@ export const LOAN_SCHEMES = [
   { code: 'HOUSING', name: 'Housing', rateBp: 950, maxAmountPaise: 1_000_000_00, tenuresMonths: [36, 48, 60], guarantorsRequired: 2 },
   { code: 'VEHICLE', name: 'Vehicle', rateBp: 1200, maxAmountPaise: 300_000_00, tenuresMonths: [12, 24, 36], guarantorsRequired: 2 },
   { code: 'EMERGENCY', name: 'Emergency', rateBp: 1200, maxAmountPaise: 100_000_00, tenuresMonths: [6, 12, 18], guarantorsRequired: 1 },
+] as const;
+
+/** Society settings → Interest rates → Deposits (PRD §5.33d). ⚖ FD bands are an open question (Q6). */
+export const DEPOSIT_SCHEMES = [
+  { code: 'SAVINGS', name: 'Savings', product: 'SB', rateBp: 400 },
+  { code: 'THRIFT', name: 'Compulsory thrift', product: 'CD', rateBp: 500 },
+  { code: 'RD', name: 'Recurring deposit', product: 'RD', rateBp: 650 },
+  { code: 'FD_2Y', name: 'Fixed deposit (2 years)', product: 'FD', rateBp: 750 },
 ] as const;
 
 /** PRD §2.3 default daily work limits (Settings → Daily limit rules). 0 = no cash (or no limit for the super admin). */
@@ -59,14 +67,20 @@ export async function seedReference(db: Db): Promise<ReferenceIds> {
     .onConflictDoNothing();
   await db
     .insert(loanSchemes)
-    .values(LOAN_SCHEMES.map((s) => ({ ...s, tenuresMonths: [...s.tenuresMonths] })))
+    .values(LOAN_SCHEMES.map((s, i) => ({ ...s, tenuresMonths: [...s.tenuresMonths], sortOrder: i })))
+    .onConflictDoNothing();
+  await db
+    .insert(depositSchemes)
+    .values(DEPOSIT_SCHEMES.map((s, i) => ({ ...s, sortOrder: i })))
     .onConflictDoNothing();
 
   await db
     .insert(roleDefaultLimits)
     .values(Object.entries(ROLE_DEFAULT_LIMITS).map(([roleCode, l]) => ({ roleCode, dailyLimitPaise: l.daily, maxSinglePaise: l.maxSingle })))
     .onConflictDoNothing();
+  // Settings rows keep their column defaults (PRD §5.33); re-seeding never overwrites the society's changes.
   await db.insert(societySettings).values({ id: 1, registeredName: SOCIETY_NAME, staffSeatLimit: 15 }).onConflictDoNothing();
+  await db.insert(limitRules).values({ id: 1 }).onConflictDoNothing();
 
   const b = await db.select({ id: branches.id, code: branches.code }).from(branches).where(inArray(branches.code, BRANCHES.map((x) => x.code)));
   const s = await db.select({ id: loanSchemes.id, code: loanSchemes.code }).from(loanSchemes).where(inArray(loanSchemes.code, LOAN_SCHEMES.map((x) => x.code)));

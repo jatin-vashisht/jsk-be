@@ -16,6 +16,8 @@ export const envSchema = z
     PORT: int(4000, 1),
     APP_TIMEZONE: z.string().default('Asia/Kolkata'),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+    // Proxies in front of the app (Caddy in production = 1). Needed so the real client IP is recorded.
+    TRUST_PROXY_HOPS: int(0),
     CORS_ORIGINS: z
       .string()
       .default('')
@@ -26,7 +28,8 @@ export const envSchema = z
     REDIS_URL: z.string({ error: 'REDIS_URL is required' }).regex(/^rediss?:\/\//, 'must be a redis:// URL'),
 
     SESSION_COOKIE_NAME: z.string().default('jsk_sid'),
-    SESSION_IDLE_MINUTES: int(30, 1),
+    DEVICE_COOKIE_NAME: z.string().default('jsk_did'), // long-lived browser id for new-device sign-in alerts
+    SESSION_IDLE_MINUTES: int(30, 1), // fallback only: Settings → Society → Security → "Sign out after inactivity" wins
     SESSION_ABSOLUTE_HOURS: int(12, 1),
     COOKIE_SECURE: bool.default(false),
 

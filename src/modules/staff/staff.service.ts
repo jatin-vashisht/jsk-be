@@ -1,5 +1,4 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import Bowser from 'bowser';
 import { and, asc, count, desc, eq, ilike, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { AuthContext } from '../../common/auth/auth-context';
@@ -15,6 +14,7 @@ import { AccessService } from '../access/access.service';
 import { matrixFrom, overridesFor, PERMISSION_MODULES, ROLE_DEFAULTS, ROLES, type PermissionMatrix, type RoleCode } from '../access/permissions';
 import { AuditService } from '../audit/audit.service';
 import { sessions } from '../auth/auth.schema';
+import { describeDevice } from '../auth/device';
 import { hashPassword } from '../auth/password';
 import { SessionService } from '../auth/session.service';
 import { counterLabel, statusLabel, type TxnRow } from '../cash/txn-labels';
@@ -85,6 +85,26 @@ export class StaffService {
       tx.select({ limit: societySettings.staffSeatLimit }).from(societySettings).limit(1),
     ]);
     return { used: used.n, limit: settings?.limit ?? 15 };
+  }
+
+  // ── Facts other modules need (Settings) ────────────────────────────────────────────────────
+  /** Staff number and name by id ("last changed by"). */
+  async briefs(ids: string[]): Promise<Map<string, { staffNo: string; fullName: string }>> {
+    if (!ids.length) return new Map();
+    const rows = await this.db.select({ id: staff.id, staffNo: staff.staffNo, fullName: staff.fullName }).from(staff).where(inArray(staff.id, ids));
+    return new Map(rows.map((r) => [r.id, { staffNo: r.staffNo, fullName: r.fullName }]));
+  }
+
+  /** Active staff per role (Daily limit rules → "Staff" column). */
+  async activeCountByRole(): Promise<Record<string, number>> {
+    const rows = await this.db.select({ role: staff.roleCode, n: count() }).from(staff).where(eq(staff.status, 'active')).groupBy(staff.roleCode);
+    return Object.fromEntries(rows.map((r) => [r.role, r.n]));
+  }
+
+  /** Active and disabled staff per branch (a branch with anyone on it can't be closed). */
+  async countByBranch(tx: DbOrTx = this.db): Promise<Record<string, number>> {
+    const rows = await tx.select({ branchId: staff.branchId, n: count() }).from(staff).where(inArray(staff.status, ['active', 'disabled'])).groupBy(staff.branchId);
+    return Object.fromEntries(rows.map((r) => [r.branchId, r.n]));
   }
 
   // ── List, stats, export ────────────────────────────────────────────────────────────────────
@@ -463,23 +483,19 @@ export class StaffService {
       .where(and(eq(sessions.subjectType, 'staff'), eq(sessions.subjectId, p.id)))
       .orderBy(desc(sessions.createdAt))
       .limit(limit);
-    const now = this.clock.now().getTime();
+    const expiredAt = await this.sessions.expiryChecker();
     return {
       items: rows.map((s) => {
-        const expiredAt = Math.min(s.idleExpiresAt.getTime(), s.absoluteExpiresAt.getTime());
-        const expired = !s.revokedAt && expiredAt <= now;
-        const ua = s.userAgent ? Bowser.parse(s.userAgent) : null;
-        const browser = ua?.browser.name ?? null;
-        const os = ua?.os.name ?? null;
+        const ended = s.revokedAt ? null : expiredAt(s);
         return {
           sessionId: s.id,
           startedAt: s.createdAt.toISOString(),
           lastSeenAt: s.lastSeenAt.toISOString(),
-          endedAt: s.revokedAt ? s.revokedAt.toISOString() : expired ? new Date(expiredAt).toISOString() : null,
-          endReason: s.revokedReason ?? (expired ? 'expired' : null),
-          active: !s.revokedAt && !expired,
+          endedAt: s.revokedAt ? s.revokedAt.toISOString() : ended ? ended.toISOString() : null,
+          endReason: s.revokedReason ?? (ended ? 'expired' : null),
+          active: !s.revokedAt && !ended,
           ip: s.ip,
-          device: { browser, os, label: [os, browser].filter(Boolean).join(' · ') || 'Unknown device' },
+          device: describeDevice(s.userAgent),
         };
       }),
     };

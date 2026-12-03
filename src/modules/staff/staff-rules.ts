@@ -65,3 +65,17 @@ export function nextStaffNo(existing: string[]): string {
   return `STF-${String(max + 1).padStart(3, '0')}`;
 }
 
+
+/** My profile → "Start page after login". A page is offered only if the person can open it. */
+export const START_PAGES = [
+  { value: 'dashboard', label: 'Dashboard', needsAny: [] as string[] },
+  { value: 'members', label: 'Members', needsAny: ['members.view'] },
+  { value: 'loans', label: 'Loans', needsAny: ['loans.view'] },
+  { value: 'transactions', label: 'Transactions', needsAny: ['cash.post', 'reports.view'] },
+] as const;
+export type StartPage = (typeof START_PAGES)[number]['value'];
+export const START_PAGE_VALUES = START_PAGES.map((p) => p.value) as [StartPage, ...StartPage[]];
+
+export function startPagesFor(permissions: Set<string>): { value: StartPage; label: string }[] {
+  return START_PAGES.filter((p) => p.needsAny.length === 0 || p.needsAny.some((k) => permissions.has(k))).map(({ value, label }) => ({ value, label }));
+}

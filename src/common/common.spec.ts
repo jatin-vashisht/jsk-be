@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { Clock, FixedClock } from './clock';
 import { AppError, Errors } from './errors';
 import { HttpExceptionFilter } from './http-exception.filter';
+import { requestMeta } from './request-meta';
 
 /** Runs the filter against a fake Express response and returns what it sent. */
 function filtered(exception: unknown) {
@@ -64,5 +65,13 @@ describe('Clock', () => {
     expect(c.today()).toBe('2026-12-01');
     c.now().setFullYear(2000);
     expect(c.today()).toBe('2026-12-01');
+  });
+});
+
+describe('requestMeta', () => {
+  it('takes the IP, user agent and session; missing values become null', () => {
+    const req = (ip: string | undefined, ua: string | undefined) => ({ ip, get: (h: string) => (h === 'user-agent' ? ua : undefined) }) as never;
+    expect(requestMeta(req('10.0.0.5', 'Chrome'), 's-1')).toEqual({ ip: '10.0.0.5', userAgent: 'Chrome', sessionId: 's-1' });
+    expect(requestMeta(req(undefined, undefined))).toEqual({ ip: null, userAgent: null, sessionId: null });
   });
 });

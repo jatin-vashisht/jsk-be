@@ -52,3 +52,16 @@ export function daysBetween(from: IsoDate, to: IsoDate): number {
   const [y2, m2, d2] = parts(to);
   return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000);
 }
+
+const dateTimeCache = new Map<string, Intl.DateTimeFormat>();
+
+/** "12 Nov 2026, 12:00 PM" in `timeZone` (emails and letters). */
+export function formatDateTime(instant: Date, timeZone: string): string {
+  let fmt = dateTimeCache.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+    dateTimeCache.set(timeZone, fmt);
+  }
+  const p = Object.fromEntries(fmt.formatToParts(instant).map((x) => [x.type, x.value]));
+  return `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} ${String(p.dayPeriod).toUpperCase()}`;
+}

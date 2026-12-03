@@ -1,4 +1,4 @@
-import { addDays, addMonths, dateInZone, daysBetween, monthStart, monthsBack } from './dates';
+import { addDays, addMonths, dateInZone, daysBetween, formatDateTime, monthStart, monthsBack } from './dates';
 
 describe('business dates', () => {
   it('computes the calendar date in Asia/Kolkata, not the server zone', () => {
@@ -33,5 +33,13 @@ describe('business dates', () => {
     expect(daysBetween('2026-11-09', '2026-11-12')).toBe(3);
     expect(daysBetween('2026-11-12', '2026-11-12')).toBe(0);
     expect(daysBetween('2026-11-12', '2026-11-09')).toBe(-3);
+  });
+});
+
+describe('formatDateTime (emails, India time)', () => {
+  it('writes the date and 12-hour time in the given zone with upper-case AM/PM', () => {
+    expect(formatDateTime(new Date('2026-11-12T06:30:00Z'), 'Asia/Kolkata')).toBe('12 Nov 2026, 12:00 PM');
+    expect(formatDateTime(new Date('2026-11-12T19:05:00Z'), 'Asia/Kolkata')).toBe('13 Nov 2026, 12:35 AM');
+    expect(formatDateTime(new Date('2026-01-05T03:45:00Z'), 'Asia/Kolkata')).toBe('5 Jan 2026, 9:15 AM');
   });
 });

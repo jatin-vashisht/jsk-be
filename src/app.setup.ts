@@ -10,7 +10,10 @@ import { ENV, type Env } from './config/env';
 /** Everything applied to the HTTP app, shared by main.ts and the e2e tests. */
 export function configureApp(app: INestApplication): void {
   const env = app.get<Env>(ENV);
-  (app.getHttpAdapter().getInstance() as Express).disable('x-powered-by');
+  const express = app.getHttpAdapter().getInstance() as Express;
+  express.disable('x-powered-by');
+  // Behind Caddy, take the client IP from X-Forwarded-For (only from the trusted hops, so it can't be spoofed).
+  if (env.TRUST_PROXY_HOPS > 0) express.set('trust proxy', env.TRUST_PROXY_HOPS);
   app.setGlobalPrefix('api/v1');
   app.use(helmet());
   app.use(cookieParser());

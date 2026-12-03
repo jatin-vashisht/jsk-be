@@ -4,6 +4,7 @@ import type { AuthContext } from '../../common/auth/auth-context';
 import { Clock } from '../../common/clock';
 import { addDays, daysBetween, monthStart, monthsBack, type IsoDate } from '../../common/dates';
 import { DB, type Db } from '../../db/db.module';
+import { SocietyPolicy } from '../settings/society-policy';
 import { counterLabel, parseArray, statusLabel, txnLabel, type TxnRow } from '../cash/txn-labels';
 
 /**
@@ -27,7 +28,6 @@ const BUCKETS = [
   { key: 'npa_30_plus', label: 'NPA · 30+ days' },
 ] as const;
 type BucketKey = (typeof BUCKETS)[number]['key'];
-const EFFICIENCY_TARGET_PCT = 95; // ⚖ society setting later
 const TYPE_FILTER: Record<string, string[] | null> = { all: null, deposits: ['deposit'], emis: ['emi'], disbursals: ['disbursal'] };
 
 @Injectable()
@@ -35,6 +35,7 @@ export class DashboardService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(Clock) private readonly clock: Clock,
+    @Inject(SocietyPolicy) private readonly policy: SocietyPolicy,
   ) {}
 
   private async rows<T>(query: SQL): Promise<T[]> {
@@ -136,7 +137,7 @@ export class DashboardService {
         disbursedPaise: months.reduce((s, x) => s + x.disbursedPaise, 0),
         newLoans: n(newLoans[0].count),
         efficiencyPct: due > 0 ? round1((n(efficiency[0].paid) / due) * 100) : null,
-        efficiencyTargetPct: EFFICIENCY_TARGET_PCT,
+        efficiencyTargetPct: (await this.policy.collectionTargetBp()) / 100, // Society settings → target
       },
     };
   }

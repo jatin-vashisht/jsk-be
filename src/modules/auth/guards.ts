@@ -51,7 +51,7 @@ export class SessionGuard implements CanActivate {
     if (s.mustChangePassword && !this.reflector.getAllAndOverride<boolean>(ALLOW_PASSWORD_CHANGE_PENDING, targets)) {
       throw new AppError(HttpStatus.FORBIDDEN, 'PASSWORD_CHANGE_REQUIRED', 'Change your temporary password to continue.');
     }
-    const { status: _status, tempPasswordExpiresAt: _t, ...staffFields } = s;
+    const { status: _status, tempPasswordExpiresAt: _t, signInAlerts: _a, ...staffFields } = s;
     req.auth = { sessionId: session.id, staff: staffFields, permissions: await this.access.permissionsFor(s.id, s.roleCode) };
     return true;
   }

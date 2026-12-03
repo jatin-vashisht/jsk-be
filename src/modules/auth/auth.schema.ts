@@ -1,4 +1,4 @@
-import { check, index, integer, jsonb, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { check, index, integer, jsonb, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, id, oneOf, tstz } from '../../db/columns';
 
 /** Sessions and OTP challenges (backend plan §4). Server-side sessions, opaque cookie token. */
@@ -56,4 +56,22 @@ export const otpChallenges = pgTable(
     check('otp_channel_chk', oneOf(t.channel, OTP_CHANNELS)),
     index('otp_subject_idx').on(t.subjectType, t.subjectId),
   ],
+);
+
+/**
+ * Browsers a person has signed in from, identified by a long-lived random device cookie (only its
+ * SHA-256 is stored). Signing in from a browser that isn't on this list triggers the new-device alert.
+ */
+export const knownDevices = pgTable(
+  'known_devices',
+  {
+    id: id(),
+    subjectType: text().$type<SubjectType>().notNull(),
+    subjectId: uuid().notNull(),
+    deviceHash: text().notNull(),
+    label: text().notNull(), // "Windows · Chrome"
+    firstSeenAt: createdAt(),
+    lastSeenAt: tstz().notNull().defaultNow(),
+  },
+  (t) => [unique('known_devices_subject_device_uq').on(t.subjectType, t.subjectId, t.deviceHash)],
 );

@@ -52,8 +52,11 @@ export const staff = pgTable(
     createdByStaffId: uuid(),
     disabledAt: tstz(),
     disabledReason: text(),
+    // Settings → My profile / Security & login (the person's own choices)
     nameOnReceipts: text(),
     startPage: text().notNull().default('dashboard'),
+    language: text().notNull().default('en'),
+    signInAlerts: boolean().notNull().default(true), // email when the account signs in from a new device
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -100,3 +103,19 @@ export const staffDrafts = pgTable('staff_drafts', {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
+
+/** Settings → Notification preferences: per person, per event, per channel. No row = the default. */
+export const staffNotificationPreferences = pgTable(
+  'staff_notification_preferences',
+  {
+    staffId: uuid()
+      .notNull()
+      .references(() => staff.id, { onDelete: 'cascade' }),
+    eventCode: text().notNull(),
+    inApp: boolean().notNull(),
+    email: boolean().notNull(),
+    sms: boolean().notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.staffId, t.eventCode] })],
+);

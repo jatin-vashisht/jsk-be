@@ -206,7 +206,9 @@ describe('Staff sign-in (password + OTP) and sessions', () => {
       await t.request().post(LOGOUT).set('Cookie', cookie).expect(204);
 
       const rows = await t.db.select().from(auditLog).where(and(eq(auditLog.module, 'auth'), eq(auditLog.actorId, admin.id))).orderBy(auditLog.at);
-      expect(rows.map((r) => r.action)).toEqual(['auth.login.failed', 'auth.login.password_ok', 'auth.login.succeeded', 'auth.logout']);
+      // The first sign-in also remembers the browser (no alert: there's no earlier device to compare with).
+      expect(rows.map((r) => r.action)).toEqual(['auth.login.failed', 'auth.login.password_ok', 'auth.login.succeeded', 'auth.login.new_device', 'auth.logout']);
+      expect(rows.find((r) => r.action === 'auth.login.new_device')!.after).toMatchObject({ alerted: false });
       const ok = rows.find((r) => r.action === 'auth.login.succeeded')!;
       expect(ok.otpVerified).toBe(true);
       expect(ok.actorRole).toBe('SUPER_ADMIN');

@@ -4,6 +4,7 @@ import { ENV, type Env } from '../../config/env';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { PermissionsGuard, SessionGuard } from './guards';
+import { KnownDevices } from './known-devices';
 import { EmailOtpSender, MockOtpSender, OtpSender } from './otp-sender';
 import { OtpService } from './otp.service';
 import { SessionService } from './session.service';
@@ -16,6 +17,7 @@ import { StaffDirectory } from './staff-directory';
     OtpService,
     SessionService,
     StaffDirectory,
+    KnownDevices,
     MockOtpSender,
     EmailOtpSender,
     // OTP_PROVIDER picks the delivery channel; nothing else changes.

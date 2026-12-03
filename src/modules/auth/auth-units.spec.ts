@@ -1,5 +1,6 @@
 import type { Mailer, MailMessage } from '../../infra/mail/mailer';
 import { EmailOtpSender, MockOtpSender } from './otp-sender';
+import { describeDevice, newDeviceAlertText, newDeviceId, validDeviceId } from './device';
 import { maskDestination } from './otp.service';
 import { hashPassword, verifyPassword } from './password';
 
@@ -48,5 +49,38 @@ describe('passwords', () => {
 
   it('treats a corrupt stored hash as a wrong password instead of crashing', async () => {
     expect(await verifyPassword('not-a-hash', 'anything')).toBe(false);
+  });
+});
+
+describe('describeDevice / device cookie', () => {
+  it('names the browser and OS from the user agent', () => {
+    expect(describeDevice('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36')).toEqual({ browser: 'Chrome', os: 'Windows', label: 'Windows · Chrome' });
+    expect(describeDevice('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36').label).toBe('Android · Chrome');
+    expect(describeDevice(null)).toEqual({ browser: null, os: null, label: 'Unknown device' });
+    expect(describeDevice('curl/8.4.0').label).toBe('Unknown device');
+  });
+  it('issues random device ids and only accepts well-formed ones', () => {
+    const a = newDeviceId();
+    expect(a).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(newDeviceId()).not.toBe(a);
+    expect(validDeviceId(a)).toBe(a);
+    expect(validDeviceId('bad value!')).toBeNull();
+    expect(validDeviceId(undefined)).toBeNull();
+    expect(validDeviceId('x'.repeat(65))).toBeNull();
+  });
+});
+
+describe('newDeviceAlertText', () => {
+  const base = { fullName: 'Meena Kumari', staffNo: 'STF-004', device: 'Android · Chrome', when: '12 Nov 2026, 12:00 PM' };
+  it('names the device, time and IP, and says what to do', () => {
+    const text = newDeviceAlertText({ ...base, ip: '49.36.1.2' });
+    expect(text).toContain('Your JSK account (STF-004) just signed in from a new device:');
+    expect(text).toContain('Device: Android · Chrome');
+    expect(text).toContain('When: 12 Nov 2026, 12:00 PM (India time)');
+    expect(text).toContain('IP address: 49.36.1.2');
+    expect(text).toContain("If this wasn't you, ask the super admin to reset your password right away.");
+  });
+  it('leaves the IP line out when the IP is unknown', () => {
+    expect(newDeviceAlertText({ ...base, ip: null })).not.toContain('IP address');
   });
 });

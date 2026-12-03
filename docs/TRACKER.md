@@ -19,8 +19,8 @@ Work goes module by module. A module is **done** only when everything in the "De
 | 2 | Access control (roles, permissions, per-staff overrides) | ✅ | Matrix from PRD §2.2. Branch scoping ⏭️ |
 | 3 | **Dashboard** (super admin + cashier) | ✅ | 6 endpoints. Work-limit card and to-do list ⏭️ |
 | 4 | **Staff** (list, stats, export, add + drafts, profile, edit, disable/enable, reset password, login activity, day's transactions) + change password, temporary passwords, login hours | ✅ | 17 endpoints. Limit columns/tabs ⏭️ (Daily limits module), uploads ⏭️ (Files) |
-| 5 | Settings (my profile, security, notifications; society, branches, schemes, fees, limit rules) | 🔜 | |
-| 6 | Members & KYC (register, approve, profile, edit history, deactivate) | ⬜ | Member approval process is an open question |
+| 5 | **Settings** (my profile, security & signed-in devices, notification choices; society profile, rates, fees, member notifications, security policy, collection target; daily limit rules; branches) + new-device sign-in alerts | ✅ | 18 endpoints. Photo ⏭️ (Files), office networks ⏭️, rate history ⏭️ |
+| 6 | Members & KYC (register, approve, profile, edit history, deactivate) | 🔜 | Member approval process is an open question |
 | 7 | Deposit accounts (SB, CD, RD, FD, shares) | ⬜ | |
 | 8 | Cash: PostingService + receipts + double-entry ledger | ⬜ | |
 | 9 | Daily work limits & top-ups | ⬜ | |
@@ -41,6 +41,23 @@ Work goes module by module. A module is **done** only when everything in the "De
 | 2 Dec 2026 | Dashboard hardening before moving on: empty-database, India-midnight and month-start edge cases; per-person permission overrides; Swagger completeness; demo-data money invariants; error filter, health failure path, OTP email wording, label wording | **130 passing**, coverage 98.5% statements / 93% branches (`npm run test:coverage`) |
 
 | 2 Dec 2026 | **Staff module** (+ change password, temporary passwords that expire, forced change at first sign-in, allowed login hours on every request, Aadhaar/PAN encrypted with AES-256-GCM). Checked live: create → welcome email in Mailpit → first sign-in blocked until the password is changed | **204 passing**, coverage 98.8% statements / 92.7% branches |
+
+| 3 Dec 2026 | **Settings module**: society settings (one save = one transaction + one audit entry with only what changed), daily limit rules (checked against each other, feed Add staff), branches, "Your account" (/me), new-device sign-in emails, society inactivity timeout applied to every session at once, collection target on the dashboard, real client IP behind Caddy (`TRUST_PROXY_HOPS`). Checked live on the dev DB: 14/14 | **288 passing**, coverage 99.1% statements / 94.3% branches; every branch in the module's own files covered |
+
+### Settings API (module 5)
+Society screens need `settings.society` (super admin by default); `/me/*` is every signed-in person, for themselves only.
+
+| Endpoint | Screen part (PRD §5.33) |
+|---|---|
+| `GET /settings/society` · `PATCH /settings/society` | Society settings: profile (registered name read-only), loan + deposit rates, fees, member notifications, security (inactivity, withdrawal approval, OTP always on), collection target. PATCH takes any sections; schemes only the ones that change |
+| `GET /settings/limit-rules` · `PATCH /settings/limit-rules` | Daily limit rules + "Default limits by role" (with active staff per role). Any subset; also the Security page's "Confirm top-ups with OTP" (`requireOtp`) |
+| `GET /settings/branches` · `POST /settings/branches` · `PATCH /settings/branches/:id` | Branches (no screen yet, gap G14): add, rename, kind, address, close/reopen (not while staff are based there) |
+| `GET /me/profile` · `PATCH /me/profile` | My profile (role and branch read-only; start pages limited to what you can open) |
+| `GET /me/security` · `PATCH /me/security` | Security & login: password age, two-step login (email, always on), sign-in alerts on/off, top-up OTP |
+| `GET /me/sessions` · `DELETE /me/sessions/:id` · `POST /me/sessions/sign-out-others` | Where you're signed in |
+| `GET /me/notification-preferences` · `PATCH /me/notification-preferences` | Notification preferences (event × in-app/SMS/email; SMS not offered to staff) |
+
+Also: sign-in now sets a long-lived `jsk_did` device cookie; a sign-in from a browser the person hasn't used before emails them ("New sign-in to your JSK account") unless they switched alerts off.
 
 ### Staff API (module 4)
 All under `/api/v1/staff`, **super admin only** (`superadmin` permission).
@@ -93,8 +110,8 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | ID | What was skipped | Why | Unblocked by |
 |---|---|---|---|
 | SKIP-AUTH-1 | One login identifier format. Login accepts **both** username and staff ID (`STF-004`), any case | Decision D13 / PRD §14 Q1 is open | Answer to Q1 |
-| SKIP-AUTH-2 | Office-network-only login and the society-wide inactivity minutes. (**Login hours are done** in module 4.) The office-network flag is stored per staff member but not enforced: there is no screen to enter the office's IP addresses yet | Needs the Settings module; env default `SESSION_IDLE_MINUTES=30` is used now | Module 5 |
-| SKIP-AUTH-3 | New-device sign-in alerts and the "Where you're signed in" device list | Needs `known_devices`, GeoIP file and the Settings/Security screen | Module 5 |
+| SKIP-AUTH-2 | Office-network-only login. (Login hours: done in module 4; society inactivity timeout: done in module 5.) The flag is stored per staff member but not enforced: neither Add staff nor Settings has a place to enter the office's IP addresses | No design for office networks | A design for it, or drop the option |
+| ~~SKIP-AUTH-3~~ | ~~New-device sign-in alerts and the "Where you're signed in" list~~ | **Done in module 5** (city name: SKIP-SET-6) | — |
 | ~~SKIP-AUTH-4~~ | ~~Change password, forced change at first login, admin password reset~~ | **Done in module 4** | — |
 | SKIP-STAFF-1 | Staff list limit columns (today's limit, used, remaining, status "Limit exhausted / Not topped up / Can't post cash"), the On duty / Limit exhausted / Not topped up / Off today tabs, KPI "Today's limit allotted / used", profile "Limit history" tab and "Top-ups given today" / "This month" KPIs | All come from daily limits and top-ups | Module 9 |
 | SKIP-STAFF-2 | Staff photo (webcam/upload) and Aadhaar/PAN copy uploads on Add staff | Needs S3 uploads | Module 13 |
@@ -102,7 +119,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-STAFF-4 | "Off today / On leave" duty status | No attendance or leave data in the PRD | Ask the society if needed |
 | SKIP-FE-1 | Edit staff screen (API `PATCH /staff/:staffNo` is ready; the frontend has no edit screen yet) | Not designed in Figma | Design + frontend |
 | SKIP-FE-2 | Re-opening a saved Add-staff draft (`?draft=`) in the frontend (save works) | Frontend work | Frontend |
-| SKIP-FE-3 | Settings → Security change-password dialog still uses the mock (the forced change after a temporary password is live) | Comes with module 5 | Module 5 |
+| SKIP-FE-3 | Settings screens (My profile, Security & login incl. the change-password dialog, Notifications, Society settings, Daily limit rules) still use the mock. The API is ready (module 5); see FE-7…FE-11 | Frontend work | Frontend |
 | SKIP-FE-4 | "Keep me signed in on this device" has no effect (sessions last up to 12 h) | Not in the plan's session rules yet | Decide with the society |
 | SKIP-FE-5 | `npm run lint` in jsk-fe crashes (`hermes-parser` files missing) and `tsc` reports a parse error inside `@types/node` 20.19 | Broken local `node_modules` (pre-existing); a clean `npm install` should fix it | Reinstall jsk-fe dependencies |
 | SKIP-AUTH-5 | Member portal login (member ID + mobile + SMS OTP) | Portal scope (PRD §14 Q10) and SMS provider (D7) are open | Answers to Q10 and D7 |
@@ -113,12 +130,20 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-DASH-2 | Cashier to-do list (KYC documents missing, passbook ready to print, overdue follow-up) | Needs member documents, passbook printing and recovery data | Modules 6, 7, 10 |
 | SKIP-DASH-3 | Branch-level dashboards (does a branch manager see only their branch?) | D16 / PRD §14 Q12 open. Society-wide figures for now; the cashier view is already branch-scoped | Answer to Q12 |
 | SKIP-DASH-4 | Business date from day-end close | "Today" is the calendar date in Asia/Kolkata until the Day book exists (D12 / Q18) | Module 11 + answer to Q18 |
-| SKIP-DASH-5 | Collection-efficiency target (95%) as a society setting | Hard-coded constant for now | Module 5 |
+| ~~SKIP-DASH-5~~ | ~~Collection-efficiency target as a society setting~~ | **Done in module 5** (`targets.collectionTargetBp`; the frontend has no field for it yet) | — |
 | SKIP-INFRA-1 | S3 and a local S3 stand-in container | Not needed until uploads | Module 13 |
 | SKIP-INFRA-2 | BullMQ worker process and queues | Not needed until the first scheduled job | Module 12 |
 | SKIP-INFRA-3 | Production Dockerfile, production compose, Caddy, backups to S3 | Deployment phase | Before go-live |
 | SKIP-INFRA-4 | ESLint/Prettier configuration | Type checking (`npm run typecheck`) runs in the build | Any time |
 | SKIP-DATA-1 | Members, accounts, loans and transactions tables have only the columns the dashboard needs | Each module adds its own columns with its own migration | Modules 6–10 |
+| SKIP-SET-1 | Profile photo (Change photo / Remove) on My profile; `photoUrl` is always null | Needs uploads | Module 13 |
+| SKIP-SET-2 | Rate history with effective dates. Only the current rate is stored; loans and accounts copy the rate when created, and every change is in the audit log | Matters only if savings interest for one quarter spans a rate change | Module 7 decides |
+| SKIP-SET-3 | FD rate bands (1–3 years, 7.25–7.75%): one "Fixed deposit (2 years)" rate for now | PRD §14 Q6 open | Answer to Q6 |
+| SKIP-SET-4 | Member SMS switches (after every transaction, EMI reminder) are stored but nothing is sent | No SMS provider/DLT yet (D7) | Module 12 + DLT |
+| SKIP-SET-5 | Notification preferences are stored; nothing is delivered from them yet | Notifications module | Module 12 |
+| SKIP-SET-6 | City name in "Where you're signed in" and in alerts (only browser · OS and IP) | Needs a GeoIP database file | Any time (MaxMind GeoLite2 is free) |
+| SKIP-SET-7 | Closing a branch only checks staff; members and accounts based there aren't checked yet | Those tables get their APIs later | Modules 6–7 |
+| SKIP-SET-8 | Cash-deposit cap as a setting (D6 says "configurable"); only the cash payout cap (₹20,000) is a setting now | Belongs with posting rules | Module 8 |
 
 ---
 
@@ -144,6 +169,19 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | A16 | Changing a staff member's role without giving limits applies the new role's default limit; their custom permission ticks are reset to the new role's defaults | Edit staff |
 | A17 | Username can't be changed after creation (it's the login); staff ID is assigned automatically as the next `STF-###` | Add staff |
 | A18 | The login-hour presets all end by 8 PM, so staff can't work late. Seeded test accounts have **no** restriction so development works at any hour | Login |
+| A19 | Member SMS switches ("after every transaction", "EMI reminder") start **off** until the society turns them on (needs DLT); "Alert guarantors at 30 days overdue" starts on (letter/in-app); branch cash summary off (as in the mock) | Society settings |
+| A20 | Staff notification defaults use **email** where the mock had SMS (D7); SMS isn't offered to staff | Notification preferences |
+| A21 | The "Large withdrawal (over ₹50,000)" alert uses the same amount as "Withdrawals needing manager approval" | Notification preferences |
+| A22 | Every role sees the same five notification events; the Notifications module decides who actually receives each one | Notification preferences |
+| A23 | "Change it every 90 days" is a reminder only; passwords don't expire | Security & login |
+| A24 | Start page choices are only pages the person can open: Members needs members.view, Loans needs loans.view, Transactions needs cash.post or reports.view | My profile |
+| A25 | Hindi is listed but can't be chosen yet ("coming soon") | My profile |
+| A26 | Changing your own email works at once and a notice goes to the old address. Role and branch are changed only by the super admin | My profile |
+| A27 | ⚖ Rate and fee changes apply from the moment they're saved, to new loans/deposits/fees only (loans and accounts keep the rate they were opened with). A new share value applies to new share purchases only | Society settings |
+| A28 | A person's first-ever browser doesn't trigger an alert; any later new browser does (if alerts are on). Browsers are recognised by a 400-day cookie, so clearing cookies counts as a new device | Sign-in alerts |
+| A29 | A branch with staff based there (active or disabled) can't be closed; branch codes never change | Branches |
+| A30 | Daily limit rule changes apply from tomorrow's top-up (`appliesFrom`); Data Entry's default limit is fixed at ₹0 | Daily limit rules |
+| A31 | The inactivity setting applies at once to everyone already signed in (idle time counts from their last activity) | Security |
 
 ## Frontend changes needed (record for the frontend team)
 | ID | Screen | Change |
@@ -154,6 +192,11 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | FE-4 | Add staff | Aadhaar text → "Stored encrypted; only the last 4 digits are ever shown"; temporary password text → "Shown once here and emailed" |
 | FE-5 | Add staff | "Photo / Aadhaar & PAN copies" can't be required until uploads exist (module 13) |
 | FE-6 | Login | Show the API's messages for `OUTSIDE_LOGIN_HOURS`, `TEMP_PASSWORD_EXPIRED`, `ACCOUNT_LOCKED`, `ACCOUNT_DISABLED` |
+| FE-7 | Settings → Notifications | Disable the SMS column (`channels[].available` is false for SMS) |
+| FE-8 | My profile | Send codes: `language: 'en'`, `startPage: 'members'` (not `/members`); list start pages from `options.startPage`; Email required with the "sign-in codes are sent here" text (FE-1) |
+| FE-9 | Society settings | Money in paise, rates in basis points; send only the sections that changed; show "Saved" from `updatedAt`/`updatedBy` (gap G16); lock "Ask for an OTP on every login" on; a field for the collection target if wanted |
+| FE-10 | Daily limit rules | Send codes (`'23:59'`, `'09:00'`, `'superadmin'`), money in paise; staff counts come from `roleDefaults[].activeStaff`; show `appliesFrom` |
+| FE-11 | Security & login | "Sign-in alerts by SMS" → "by email"; "Confirm top-ups with OTP" saves with `PATCH /settings/limit-rules {requireOtp}`; devices from `/me/sessions` (per-device Sign out now really signs out that device, fixing the mock) |
 
 ## Tech decisions taken while building
 | Decision | Why |
@@ -163,6 +206,8 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | Vitest + SWC, tests against **real** Postgres/Redis (separate `jsk_crm_test` DB) | Money and date logic must be tested against the real database, not mocks |
 | UUID v7 generated in the app | Time-ordered IDs; Postgres 16 has no built-in v7 |
 | Audit log made append-only by a DB trigger | Even an app bug can't rewrite history |
+| Society rules read from the DB on each request (`SocietyPolicy`, no cache) | A settings change applies on the very next request; it's one primary-key lookup |
+| Alert emails sent in the background (not awaited) | A slow or failing mail server must never block a sign-in or a save; moves to the BullMQ worker in module 12 |
 
 ---
 

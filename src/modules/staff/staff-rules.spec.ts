@@ -1,4 +1,4 @@
-import { ageOn, LOGIN_HOURS, loginHoursLabel, maskAadhaar, nextStaffNo, temporaryPassword, withinLoginHours } from './staff-rules';
+import { ageOn, LOGIN_HOURS, loginHoursLabel, maskAadhaar, nextStaffNo, startPagesFor, temporaryPassword, withinLoginHours } from './staff-rules';
 
 const ist = (iso: string) => new Date(`${iso}+05:30`);
 
@@ -64,5 +64,14 @@ describe('small helpers', () => {
     expect(nextStaffNo(['STF-001', 'STF-012', 'STF-003'])).toBe('STF-013');
     expect(nextStaffNo([])).toBe('STF-001');
     expect(nextStaffNo(['STF-999'])).toBe('STF-1000');
+  });
+});
+
+describe('startPagesFor (My profile → Start page after login)', () => {
+  it('everyone can start on the dashboard; other pages need the matching permission', () => {
+    expect(startPagesFor(new Set(['members.view'])).map((p) => p.value)).toEqual(['dashboard', 'members']);
+    expect(startPagesFor(new Set(['members.view', 'loans.view', 'cash.post'])).map((p) => p.value)).toEqual(['dashboard', 'members', 'loans', 'transactions']);
+    expect(startPagesFor(new Set(['reports.view'])).map((p) => p.value)).toEqual(['dashboard', 'transactions']);
+    expect(startPagesFor(new Set())).toEqual([{ value: 'dashboard', label: 'Dashboard' }]);
   });
 });

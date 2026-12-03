@@ -17,13 +17,14 @@ export type TestApp = {
   close: () => Promise<void>;
 };
 
-/** Boots the real AppModule (real Postgres + Redis from docker-compose) with a controllable clock. */
-export async function createTestApp(opts: { now?: string } = {}): Promise<TestApp> {
+/** Boots the real AppModule (real Postgres + Redis from docker-compose) with a controllable clock (and optional provider swaps). */
+export async function createTestApp(opts: { now?: string; overrides?: { provide: unknown; useValue: unknown }[] } = {}): Promise<TestApp> {
   const clock = new FixedClock(opts.now ?? TEST_NOW, 'Asia/Kolkata');
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+  let builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(Clock)
-    .useValue(clock)
-    .compile();
+    .useValue(clock);
+  for (const o of opts.overrides ?? []) builder = builder.overrideProvider(o.provide).useValue(o.useValue);
+  const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication({ logger: false });
   configureApp(app);
   await app.init();

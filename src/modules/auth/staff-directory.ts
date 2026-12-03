@@ -28,6 +28,7 @@ export class StaffDirectory {
     branchName: branches.name,
     counterLabel: staff.counterLabel,
     startPage: staff.startPage,
+    signInAlerts: staff.signInAlerts,
     loginHours: staff.loginHours,
     mustChangePassword: staffCredentials.mustChange,
     tempPasswordExpiresAt: staffCredentials.tempPasswordExpiresAt,

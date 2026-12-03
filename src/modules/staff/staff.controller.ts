@@ -3,6 +3,8 @@ import { ApiCookieAuth, ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse,
 import type { Request } from 'express';
 import type { AuthContext } from '../../common/auth/auth-context';
 import { CurrentAuth, RequirePermissions } from '../../common/auth/decorators';
+import { uuidOr404 } from '../../common/ids';
+import { requestMeta } from '../../common/request-meta';
 import {
   CreateStaffDto,
   DisableStaffDto,
@@ -25,7 +27,7 @@ import {
 } from './staff.dto';
 import { StaffService } from './staff.service';
 
-const meta = (req: Request, auth: AuthContext) => ({ ip: req.ip ?? null, userAgent: req.get('user-agent') ?? null, sessionId: auth.sessionId });
+const meta = (req: Request, auth: AuthContext) => requestMeta(req, auth.sessionId);
 
 @ApiTags('Staff')
 @ApiCookieAuth()
@@ -162,7 +164,3 @@ export class StaffController {
   }
 }
 
-function uuidOr404(id: string): string {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return '00000000-0000-0000-0000-000000000000';
-  return id;
-}

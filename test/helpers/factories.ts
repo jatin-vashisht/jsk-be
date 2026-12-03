@@ -22,12 +22,12 @@ export function factories(db: Db, ref: ReferenceIds) {
   let t = 0;
 
   return {
-    async member(o: { name?: string; status?: MemberStatus; joinedOn?: string; branch?: BranchCode; kyc?: 'pending' | 'verified' | 'rekyc_due'; deactivatedOn?: string } = {}) {
+    async member(o: { name?: string; no?: string; status?: MemberStatus; joinedOn?: string; branch?: BranchCode; kyc?: 'pending' | 'verified' | 'rekyc_due'; deactivatedOn?: string } = {}) {
       m++;
       const [row] = await db
         .insert(members)
         .values({
-          memberNo: `JSV-M-${String(1000 + m).padStart(4, '0')}`,
+          memberNo: o.no ?? `JSV-M-${String(1000 + m).padStart(4, '0')}`,
           fullName: o.name ?? `Member ${m}`,
           mobile: `98${String(10000000 + m).padStart(8, '0')}`,
           status: o.status ?? 'active',

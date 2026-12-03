@@ -5,6 +5,7 @@ import { Clock, FixedClock } from './clock';
 import { AppError, Errors } from './errors';
 import { HttpExceptionFilter } from './http-exception.filter';
 import { requestMeta } from './request-meta';
+import { toCsv } from './csv';
 
 /** Runs the filter against a fake Express response and returns what it sent. */
 function filtered(exception: unknown) {
@@ -73,5 +74,11 @@ describe('requestMeta', () => {
     const req = (ip: string | undefined, ua: string | undefined) => ({ ip, get: (h: string) => (h === 'user-agent' ? ua : undefined) }) as never;
     expect(requestMeta(req('10.0.0.5', 'Chrome'), 's-1')).toEqual({ ip: '10.0.0.5', userAgent: 'Chrome', sessionId: 's-1' });
     expect(requestMeta(req(undefined, undefined))).toEqual({ ip: null, userAgent: null, sessionId: null });
+  });
+});
+
+describe('toCsv', () => {
+  it('quotes cells with commas, quotes or line breaks and leaves empty cells blank', () => {
+    expect(toCsv([['A', 'B'], ['Head Office, Badli', 'Say "hi"'], [null, 5], ['two\nlines', undefined]])).toBe('A,B\n"Head Office, Badli","Say ""hi"""\n,5\n"two\nlines",\n');
   });
 });

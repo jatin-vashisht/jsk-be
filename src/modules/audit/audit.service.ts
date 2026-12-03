@@ -1,4 +1,5 @@
 import { Global, Inject, Injectable, Module } from '@nestjs/common';
+import { and, desc, eq } from 'drizzle-orm';
 import { DB, type Db, type DbOrTx } from '../../db/db.module';
 import { auditLog } from './audit.schema';
 
@@ -40,6 +41,16 @@ export class AuditService {
       after: entry.after ?? null,
       reason: entry.reason ?? null,
     });
+  }
+
+  /** The latest entries about one record (a member's "Recent activity"). */
+  async forRecord(recordType: string, recordId: string, limit = 20) {
+    return this.db
+      .select({ action: auditLog.action, at: auditLog.at, actorName: auditLog.actorName, after: auditLog.after, reason: auditLog.reason })
+      .from(auditLog)
+      .where(and(eq(auditLog.recordType, recordType), eq(auditLog.recordId, recordId)))
+      .orderBy(desc(auditLog.at))
+      .limit(limit);
   }
 }
 

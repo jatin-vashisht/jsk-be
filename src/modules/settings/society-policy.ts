@@ -41,6 +41,20 @@ export class SocietyPolicy {
     return (await this.row())?.collectionTargetBp ?? 9500;
   }
 
+  /** Fees collected at registration (Society settings → Fees & charges). */
+  async registrationFees(): Promise<{ admissionFeePaise: number; shareValuePaise: number; firstCompulsoryDepositPaise: number; passbookFeePaise: number }> {
+    const [r] = await this.db
+      .select({
+        admissionFeePaise: societySettings.admissionFeePaise,
+        shareValuePaise: societySettings.shareValuePaise,
+        firstCompulsoryDepositPaise: societySettings.firstCompulsoryDepositPaise,
+        passbookFeePaise: societySettings.passbookFeePaise,
+      })
+      .from(societySettings)
+      .limit(1);
+    return r ?? { admissionFeePaise: 100_00, shareValuePaise: 100_00, firstCompulsoryDepositPaise: 500_00, passbookFeePaise: 50_00 };
+  }
+
   async topUpRequiresOtp(): Promise<boolean> {
     const [r] = await this.db.select({ requireOtp: limitRules.requireOtp }).from(limitRules).limit(1);
     return r?.requireOtp ?? true;

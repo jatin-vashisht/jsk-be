@@ -18,7 +18,7 @@ describe('demo seed data', () => {
     t = await createTestApp();
     const ref = await resetDb(t.db);
     const staffIds = await seedStaff(t.db, ref, 'Jsk@12345', process.env.FIELD_ENCRYPTION_KEY!);
-    await seedDemo(t.db, ref, staffIds, '2026-11-12');
+    await seedDemo(t.db, ref, staffIds, '2026-11-12', process.env.FIELD_ENCRYPTION_KEY!);
   }, 120_000);
   afterAll(() => t.close());
 
@@ -86,5 +86,30 @@ describe('demo seed data', () => {
     expect(emis.count).toBeGreaterThan(0);
     expect(recent.totals.entries).toBeGreaterThan(0);
     expect(flows.months.every((m: { collectedPaise: number }) => m.collectedPaise > 0)).toBe(true);
+  });
+
+  it('demo members have full profiles (masked KYC, nominee, bank) and every list filter finds someone', async () => {
+    const [r] = await q<{ members: string; nominees: string; banks: string; full_aadhaar: string }>(sql`
+      select (select count(*) from members) as members,
+             (select count(distinct member_id) from member_nominees) as nominees,
+             (select count(distinct member_id) from member_bank_accounts where valid_to is null) as banks,
+             (select count(*) from members where aadhaar_enc is not null or pan_enc is not null) as full_aadhaar`);
+    expect(Number(r.nominees)).toBe(Number(r.members));
+    expect(Number(r.banks)).toBe(Number(r.members));
+    expect(Number(r.full_aadhaar)).toBe(0); // demo data never holds full identity numbers
+
+    const cookie = await signIn(t, 'meena.k', 'Jsk@12345');
+    const get = async (p: string) => (await t.request().get(`/api/v1/members${p}`).set('Cookie', cookie).expect(200)).body;
+    const profile = await get('/JSV-M-1006');
+    expect(profile.kyc.aadhaarMasked).toMatch(/^XXXX XXXX \d{4}$/);
+    expect(profile.kyc.panMasked).toMatch(/^XXXXXX\d{3}[A-Z]$/);
+    expect(profile.bank.accountMasked).toMatch(/^XXXX\d{4}$/);
+    expect(profile.nominee).toMatchObject({ sharePct: 100 });
+    expect(profile.age).toBeGreaterThanOrEqual(18);
+    for (const filter of ['?status=pending_approval', '?status=dormant', '?status=deactivated', '?kyc=pending', '?kyc=rekyc_due', '?joined=30d', '?loans=active', '?loans=overdue']) {
+      expect((await get(filter)).total, filter).toBeGreaterThan(0);
+    }
+    const stats = await get('/stats');
+    expect(stats.needsAction).toBeGreaterThan(0);
   });
 });

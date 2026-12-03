@@ -2,7 +2,8 @@ import { accounts, type AccountProduct } from '../../modules/accounts/accounts.s
 import { loanAllocations, transactions, type TxnMode, type TxnType } from '../../modules/cash/cash.schema';
 import { guarantorNotices, loanGuarantors, loanInstallments, loans, type LoanStatus } from '../../modules/loans/loans.schema';
 import { schedule } from '../../modules/loans/emi';
-import { members, type MemberStatus } from '../../modules/members/members.schema';
+import { memberBankAccounts, memberNominees, members, type MemberStatus } from '../../modules/members/members.schema';
+import { FieldCipher } from '../../common/crypto';
 import { addDays, addMonths, daysBetween, monthStart, type IsoDate } from '../../common/dates';
 import { uuidv7 } from '../../common/ids';
 import type { Db } from '../db.module';
@@ -29,7 +30,48 @@ function mulberry32(seed: number) {
 
 type Txn = typeof transactions.$inferInsert;
 
-export async function seedDemo(db: Db, ref: ReferenceIds, staffIds: Record<string, string>, today: IsoDate) {
+const FEMALE = new Set(['Sunita', 'Pooja', 'Harpreet', 'Anita', 'Meena', 'Geeta', 'Lalita', 'Kamla', 'Pinki', 'Sushila', 'Kavita', 'Neha', 'Savitri', 'Rekha', 'Seema', 'Usha', 'Poonam', 'Rani', 'Shanti']);
+const LOCALITIES = ['Swaroop Nagar', 'Badli Village', 'Samaypur', 'Rohini Sector 18', 'Jahangirpuri', 'Libaspur', 'Siraspur', 'Bhalswa'];
+const OCCUPATIONS = ['Shopkeeper', 'Tailor', 'Driver', 'Teacher', 'Factory worker', 'Homemaker', 'Electrician', 'Retired', 'Vegetable vendor', 'Clerk'];
+const BANKS = [
+  { name: 'State Bank of India', ifsc: 'SBIN0001234' },
+  { name: 'Punjab National Bank', ifsc: 'PUNB0123400' },
+  { name: 'HDFC Bank', ifsc: 'HDFC0000456' },
+];
+
+/**
+ * Personal, KYC, nominee and bank details for demo member i, computed from i alone (not from the
+ * random stream) so the rest of the demo data stays the same. Like seeded staff, only the last 4
+ * Aadhaar/PAN characters are stored: demo data never holds full identity numbers.
+ */
+function memberDetails(i: number) {
+  const first = FIRST[i % FIRST.length];
+  const last = LAST[(i * 7) % LAST.length];
+  const female = FEMALE.has(first);
+  const spouse = female ? FIRST[(i + 1) % FIRST.length] : FIRST[(i + 3) % FIRST.length];
+  const bank = BANKS[i % BANKS.length];
+  return {
+    member: {
+      fatherSpouseName: `${female ? spouse : FIRST[(i + 5) % FIRST.length]} ${last}`,
+      dateOfBirth: addDays('1958-01-01', (i * 2719) % 14_600),
+      gender: (female ? 'female' : 'male') as 'female' | 'male',
+      maritalStatus: i % 6 === 0 ? 'Single' : 'Married',
+      occupation: OCCUPATIONS[i % OCCUPATIONS.length],
+      addressLine: `H.No. ${10 + ((i * 13) % 290)}, Gali ${1 + (i % 9)}`,
+      locality: LOCALITIES[i % LOCALITIES.length],
+      city: 'Delhi',
+      state: 'Delhi',
+      pinCode: i % 2 ? '110042' : '110036',
+      aadhaarLast4: String(1000 + ((i * 7919) % 9000)),
+      panLast4: `${String(100 + ((i * 37) % 900))}${String.fromCharCode(65 + (i % 26))}`,
+    },
+    nominee: { name: `${spouse} ${last}`, relation: (i % 6 === 0 ? 'mother' : 'spouse') as 'mother' | 'spouse' },
+    bank: { bankName: bank.name, ifsc: bank.ifsc, accountNo: `3045${String(1_000_000 + i * 7_331).padStart(7, '0')}` },
+  };
+}
+
+export async function seedDemo(db: Db, ref: ReferenceIds, staffIds: Record<string, string>, today: IsoDate, fieldKey: string) {
+  const cipher = new FieldCipher(fieldKey);
   const rnd = mulberry32(20261112);
   const int = (lo: number, hi: number) => lo + Math.floor(rnd() * (hi - lo + 1));
   const pick = <T>(xs: readonly T[]) => xs[Math.floor(rnd() * xs.length)];
@@ -65,7 +107,17 @@ export async function seedDemo(db: Db, ref: ReferenceIds, staffIds: Record<strin
       deactivatedOn = addDays(monthStart(today), -10);
     }
     if (i === 13 || i === 14) kyc = 'rekyc_due';
+    const details = memberDetails(i).member;
+    const registeredBy = cashiers[branch][0] ?? admin;
     memberRows.push({
+      ...details,
+      registeredByStaffId: registeredBy,
+      sharesApplied: 1 + (i % 5),
+      kycMethod: kyc === 'pending' ? null : 'in_person',
+      kycVerifiedAt: kyc === 'pending' ? null : new Date(`${joinedOn}T11:30:00+05:30`),
+      kycVerifiedByStaffId: kyc === 'pending' ? null : admin,
+      approvedByStaffId: status === 'pending_approval' ? null : admin,
+      approvalResolutionNo: status === 'pending_approval' ? null : `MC/${joinedOn.slice(0, 4)}/${10 + (i % 40)}`,
       id: uuidv7(),
       memberNo: `JSV-M-${String(1001 + i).padStart(4, '0')}`,
       fullName: `${FIRST[i % FIRST.length]} ${LAST[(i * 7) % LAST.length]}`,
@@ -80,6 +132,13 @@ export async function seedDemo(db: Db, ref: ReferenceIds, staffIds: Record<strin
     });
   }
   await db.insert(members).values(memberRows.map(({ branch: _b, ...m }) => m));
+  await db.insert(memberNominees).values(memberRows.map((m, i) => ({ memberId: m.id, ...memberDetails(i).nominee, sharePct: 100 })));
+  await db.insert(memberBankAccounts).values(
+    memberRows.map((m, i) => {
+      const b = memberDetails(i).bank;
+      return { memberId: m.id, bankName: b.bankName, ifsc: b.ifsc, accountNoEnc: cipher.encrypt(b.accountNo), accountLast4: b.accountNo.slice(-4), validFrom: new Date(`${m.joinedOn}T11:00:00+05:30`) };
+    }),
+  );
 
   // ── Transactions builder ───────────────────────────────────────────────────────────────────
   const txns: Txn[] = [];

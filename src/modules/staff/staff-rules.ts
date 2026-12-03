@@ -50,11 +50,7 @@ export function withinLoginHours(preset: LoginHoursPreset | null | undefined, in
 }
 
 /** Completed years of age on `on`. */
-export function ageOn(dateOfBirth: IsoDate, on: IsoDate): number {
-  const [y1, m1, d1] = dateOfBirth.split('-').map(Number);
-  const [y2, m2, d2] = on.split('-').map(Number);
-  return y2 - y1 - (m2 < m1 || (m2 === m1 && d2 < d1) ? 1 : 0);
-}
+export { ageOn } from '../../common/dates';
 
 export function maskAadhaar(last4: string | null): string | null {
   return last4 ? `XXXX XXXX ${last4}` : null;

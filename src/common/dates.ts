@@ -65,3 +65,26 @@ export function formatDateTime(instant: Date, timeZone: string): string {
   const p = Object.fromEntries(fmt.formatToParts(instant).map((x) => [x.type, x.value]));
   return `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} ${String(p.dayPeriod).toUpperCase()}`;
 }
+
+/** Completed years on `on` (birthday counted on the day itself). */
+export function ageOn(dateOfBirth: IsoDate, on: IsoDate): number {
+  const [y1, m1, d1] = parts(dateOfBirth);
+  const [y2, m2, d2] = parts(on);
+  return y2 - y1 - (m2 < m1 || (m2 === m1 && d2 < d1) ? 1 : 0);
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "2026-11-12" → "12 Nov 2026" (messages and letters). */
+export function formatDate(iso: IsoDate): string {
+  const [y, m, d] = parts(iso);
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+}
+
+/** True for a real calendar date in YYYY-MM-DD form (rejects 2026-02-30). */
+export function isRealDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = parts(value);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}

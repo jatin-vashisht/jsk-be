@@ -220,6 +220,8 @@ describe('Society settings', () => {
       expect(sec.body.topUpOtp).toBe(true);
       const prefs = await t.request().get('/api/v1/me/notification-preferences').set('Cookie', adminCookie).expect(200);
       expect(prefs.body.events[3].label).toBe('Large withdrawal (over ₹50,000)');
+      const opts = await t.request().get('/api/v1/members/form-options').set('Cookie', adminCookie).expect(200);
+      expect(opts.body.fees).toEqual({ admissionFeePaise: 100_00, shareValuePaise: 100_00, firstCompulsoryDepositPaise: 500_00, passbookFeePaise: 50_00 });
     });
 
     it('"last changed by" is empty if that staff record is gone', async () => {

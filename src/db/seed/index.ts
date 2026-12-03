@@ -35,7 +35,7 @@ async function main() {
     const [{ count }] = (await db.execute<{ count: string }>(sql`select count(*) from members`)).rows;
     if (Number(count) === 0 && Object.keys(staffIds).length) {
       const today = dateInZone(new Date(), env.APP_TIMEZONE);
-      const r = await seedDemo(db, ref, staffIds, today);
+      const r = await seedDemo(db, ref, staffIds, today, env.FIELD_ENCRYPTION_KEY);
       console.log(`\nDemo data for ${today}: ${r.members} members, ${r.accounts} accounts, ${r.loans} loans, ${r.transactions} transactions ✔`);
     } else {
       console.log('Members already exist (demo data skipped). Use `npm run db:reset` for a fresh start.');

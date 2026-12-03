@@ -12,6 +12,7 @@ import { AccessModule } from './modules/access/access.module';
 import { AuditModule } from './modules/audit/audit.service';
 import { AuthModule } from './modules/auth/auth.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { MembersModule } from './modules/members/members.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { SettingsCoreModule } from './modules/settings/society-policy';
 import { StaffModule } from './modules/staff/staff.module';
@@ -48,6 +49,7 @@ import { HealthController } from './modules/health/health.controller';
     DashboardModule,
     StaffModule,
     SettingsModule,
+    MembersModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_PIPE, useClass: ZodValidationPipe }],

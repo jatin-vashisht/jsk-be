@@ -1,4 +1,4 @@
-import { addDays, addMonths, dateInZone, daysBetween, formatDateTime, monthStart, monthsBack } from './dates';
+import { addDays, addMonths, ageOn, dateInZone, daysBetween, formatDate, formatDateTime, isRealDate, monthStart, monthsBack } from './dates';
 
 describe('business dates', () => {
   it('computes the calendar date in Asia/Kolkata, not the server zone', () => {
@@ -41,5 +41,23 @@ describe('formatDateTime (emails, India time)', () => {
     expect(formatDateTime(new Date('2026-11-12T06:30:00Z'), 'Asia/Kolkata')).toBe('12 Nov 2026, 12:00 PM');
     expect(formatDateTime(new Date('2026-11-12T19:05:00Z'), 'Asia/Kolkata')).toBe('13 Nov 2026, 12:35 AM');
     expect(formatDateTime(new Date('2026-01-05T03:45:00Z'), 'Asia/Kolkata')).toBe('5 Jan 2026, 9:15 AM');
+  });
+});
+
+describe('formatDate / isRealDate / ageOn', () => {
+  it('writes dates the Indian way', () => {
+    expect(formatDate('2026-11-12')).toBe('12 Nov 2026');
+    expect(formatDate('2026-01-05')).toBe('5 Jan 2026');
+  });
+  it('accepts only real calendar dates', () => {
+    expect(isRealDate('2024-02-29')).toBe(true);
+    expect(isRealDate('2026-02-29')).toBe(false);
+    expect(isRealDate('2026-13-01')).toBe(false);
+    expect(isRealDate('12/11/2026')).toBe(false);
+  });
+  it('counts completed years, the birthday itself included', () => {
+    expect(ageOn('2008-11-12', '2026-11-12')).toBe(18);
+    expect(ageOn('2008-11-13', '2026-11-12')).toBe(17);
+    expect(ageOn('2008-12-01', '2026-11-12')).toBe(17);
   });
 });

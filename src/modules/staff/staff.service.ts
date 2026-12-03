@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, ilike, inArray, ne, or, sql, type SQL } from
 import { alias } from 'drizzle-orm/pg-core';
 import type { AuthContext } from '../../common/auth/auth-context';
 import { Clock } from '../../common/clock';
+import { toCsv } from '../../common/csv';
 import { FieldCipher } from '../../common/crypto';
 import { AppError, Errors, FieldErrors } from '../../common/errors';
 import { maskEmail } from '../../common/patterns';
@@ -202,9 +203,7 @@ export class StaffService {
 
   async exportCsv(q: Omit<ListQuery, 'page' | 'pageSize'>) {
     const rows = await this.listSelect().where(this.listWhere(q)).orderBy(asc(staff.staffNo));
-    const cell = (v: string | null) => (v == null ? '' : /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-    const lines = [['Staff ID', 'Name', 'Username', 'Role', 'Branch', 'Mobile', 'Email', 'Status'], ...rows.map((r) => [r.staffNo, r.fullName, r.username, r.roleName, r.branchName, r.mobile, r.email, r.status])];
-    return lines.map((l) => l.map(cell).join(',')).join('\n') + '\n';
+    return toCsv([['Staff ID', 'Name', 'Username', 'Role', 'Branch', 'Mobile', 'Email', 'Status'], ...rows.map((r) => [r.staffNo, r.fullName, r.username, r.roleName, r.branchName, r.mobile, r.email, r.status])]);
   }
 
   // ── Profile ────────────────────────────────────────────────────────────────────────────────

@@ -85,7 +85,7 @@ Hand-written SQL (triggers etc.): `npx drizzle-kit generate --custom --name <nam
 src/
   main.ts, app.module.ts, app.setup.ts   bootstrap, global pipes/filters/guards, Swagger
   config/          env schema (zod) — the only place settings are read
-  common/          clock (business dates), dates, ids (UUID v7), money (rupees, audit diffs), errors, auth decorators
+  common/          clock (business dates), dates, ids (UUID v7), money (rupees, audit diffs), csv, states, errors, auth decorators
   db/              Drizzle setup, migrator, seed (reference data, test staff, demo data)
   infra/           redis, mail (SMTP)
   modules/
@@ -96,7 +96,8 @@ src/
     staff/         staff accounts (17 endpoints), temporary passwords, login hours, drafts;
                    "Your account" /me (profile, security, signed-in devices, notification choices)
     settings/      society settings, daily limit rules, branches; SocietyPolicy (read side for other modules)
-    members/ accounts/ loans/ cash/   tables so far; their APIs come module by module
+    members/       register, list, profile, edit + history, KYC check, committee decision, deactivation checks
+    accounts/ loans/ cash/   tables so far; their APIs come module by module
     health/
 drizzle/           SQL migrations
 test/              end-to-end tests + helpers (app, db reset, staff sign-in, data factories)

@@ -20,8 +20,8 @@ Work goes module by module. A module is **done** only when everything in the "De
 | 3 | **Dashboard** (super admin + cashier) | ✅ | 6 endpoints. Work-limit card and to-do list ⏭️ |
 | 4 | **Staff** (list, stats, export, add + drafts, profile, edit, disable/enable, reset password, login activity, day's transactions) + change password, temporary passwords, login hours | ✅ | 17 endpoints. Limit columns/tabs ⏭️ (Daily limits module), uploads ⏭️ (Files) |
 | 5 | **Settings** (my profile, security & signed-in devices, notification choices; society profile, rates, fees, member notifications, security policy, collection target; daily limit rules; branches) + new-device sign-in alerts | ✅ | 18 endpoints. Photo ⏭️ (Files), office networks ⏭️, rate history ⏭️ |
-| 6 | Members & KYC (register, approve, profile, edit history, deactivate) | 🔜 | Member approval process is an open question |
-| 7 | Deposit accounts (SB, CD, RD, FD, shares) | ⬜ | |
+| 6 | **Members & KYC** (register, list + stats + export, profile, edit with history, KYC check, committee approval/rejection, activity, deactivation checks) | ✅ | 13 endpoints. Fee collection ⏭️ (Cash), passbook ⏭️ (Deposits), deactivation itself ⏭️, uploads ⏭️ |
+| 7 | Deposit accounts (SB, CD, RD, FD, shares) | 🔜 | |
 | 8 | Cash: PostingService + receipts + double-entry ledger | ⬜ | |
 | 9 | Daily work limits & top-ups | ⬜ | |
 | 10 | Loans (application → guarantors → approval → issue → EMIs → closure) | ⬜ | Several parts wait on answers (eligibility, tenures, approvers) |
@@ -43,6 +43,22 @@ Work goes module by module. A module is **done** only when everything in the "De
 | 2 Dec 2026 | **Staff module** (+ change password, temporary passwords that expire, forced change at first sign-in, allowed login hours on every request, Aadhaar/PAN encrypted with AES-256-GCM). Checked live: create → welcome email in Mailpit → first sign-in blocked until the password is changed | **204 passing**, coverage 98.8% statements / 92.7% branches |
 
 | 3 Dec 2026 | **Settings module**: society settings (one save = one transaction + one audit entry with only what changed), daily limit rules (checked against each other, feed Add staff), branches, "Your account" (/me), new-device sign-in emails, society inactivity timeout applied to every session at once, collection target on the dashboard, real client IP behind Caddy (`TRUST_PROXY_HOPS`). Checked live on the dev DB: 14/14 | **288 passing**, coverage 99.1% statements / 94.3% branches; every branch in the module's own files covered |
+
+| 3 Dec 2026 | **Members & KYC module**: registration (Aadhaar/PAN/bank encrypted, duplicates blocked by keyed hash, age 18+ by India date, fees listed from Society settings), list with every filter + stats + CSV, profile with accounts/loans/guarantees summaries, edit with reason and per-field history (bank numbers masked), KYC check and committee decision, activity, deactivation checks. Demo members now have full (masked) profiles. Checked live on the dev DB: 16/16 | **332 passing**, coverage 99.3% statements / 95.3% branches; every branch in the module's own files covered |
+
+### Members API (module 6)
+All under `/api/v1/members`. View: `members.view` (every role) · register: `members.create` (cashier, data entry, branch manager, super admin) · edit: `members.edit` (data entry, branch manager, super admin) · KYC check and committee decision: `members.approve` (branch manager, super admin).
+
+| Endpoint | Screen part (PRD) |
+|---|---|
+| `GET /?q=&status=&kyc=&membership=&joined=30d\|12m\|over_1y&loans=active\|overdue&page=&pageSize=` | Members list (§5.5): loans column (active, outstanding, closed, overdue EMIs and ₹), deposits, "New" tag |
+| `GET /stats` · `GET /export.csv` | Stat cards · Export |
+| `GET /form-options` · `POST /` | Register new member (§5.6): next member ID, states, relations, membership types, fees → member **pending approval, KYC pending** + the fee lines (`feesCollected: false`) |
+| `GET /:memberNo` | Member profile (§5.7): details, masked Aadhaar/PAN/bank, nominee, accounts, loans, guarantees, KPI summary |
+| `PATCH /:memberNo` · `GET /:memberNo/changes` | Edit member (§5.9) with a reason; history of each changed field |
+| `GET /:memberNo/activity` | Recent activity (registration, KYC check, approval, edits) |
+| `POST /:memberNo/kyc/verify` · `POST /:memberNo/approve` · `POST /:memberNo/reject` | Gap G2: originals checked; committee approval (meeting date + resolution no.) → active; rejection with reason |
+| `GET /:memberNo/deactivation-checks` | Deactivate step 1 (§5.10): loans, guarantees, liens, dues + premature FD warning |
 
 ### Settings API (module 5)
 Society screens need `settings.society` (super admin by default); `/me/*` is every signed-in person, for themselves only.
@@ -144,6 +160,16 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-SET-6 | City name in "Where you're signed in" and in alerts (only browser · OS and IP) | Needs a GeoIP database file | Any time (MaxMind GeoLite2 is free) |
 | SKIP-SET-7 | Closing a branch only checks staff; members and accounts based there aren't checked yet | Those tables get their APIs later | Modules 6–7 |
 | SKIP-SET-8 | Cash-deposit cap as a setting (D6 says "configurable"); only the cash payout cap (₹20,000) is a setting now | Belongs with posting rules | Module 8 |
+| SKIP-MEM-1 | **Collecting the registration fees**: the receipt (RCPT-…), posting ₹ to the ledger and opening the compulsory-deposit and share accounts. Registration returns the fee lines with `feesCollected: false` | All money moves through the Cash module's PostingService; whether a savings account opens at registration is PRD §14 Q4 | Modules 7–8 + answer to Q4 |
+| SKIP-MEM-2 | Document uploads at registration (photo, signature, Aadhaar, PAN) and the signed closure request | Needs uploads | Module 13 |
+| SKIP-MEM-3 | Deactivation itself: settlement with interest, payout (NEFT/cash ≤ ₹20,000), closing accounts, super admin OTP. Only the checks exist | Needs deposits interest, posting and approval OTP | Modules 7–8 + SKIP-AUTH-6 |
+| SKIP-MEM-4 | Member passbook (per-account ledger with running balance, period/type filters, CSV) | Belongs to deposit accounts | Module 7 |
+| SKIP-MEM-5 | Re-KYC that changes name, date of birth, Aadhaar or PAN ("re-KYC due" can be cleared with a check; identity fields stay locked) | Not designed (gap G13) | Design |
+| SKIP-MEM-6 | Automatic "dormant" after 12 months without activity | Scheduled job | Module 12 |
+| SKIP-MEM-7 | Nominee date of birth, mobile and share %, marital status, alternate mobile (columns exist; nothing captures them) | Not on the forms (gap G17) | Frontend |
+| SKIP-MEM-8 | Members list bulk actions (Send SMS, Export selected), Import, row ⋯ menu | Not designed (gap G8) | Design |
+| SKIP-MEM-9 | Messages: "new member waiting for approval" to approvers, welcome SMS on approval | Notifications | Module 12 (+ DLT for SMS) |
+| SKIP-MEM-10 | Bank name from the IFSC (registration has no bank name field; it's optional) | Needs an IFSC lookup (free Razorpay IFSC API) | Any time |
 
 ---
 
@@ -182,6 +208,15 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | A29 | A branch with staff based there (active or disabled) can't be closed; branch codes never change | Branches |
 | A30 | Daily limit rule changes apply from tomorrow's top-up (`appliesFrom`); Data Entry's default limit is fixed at ₹0 | Daily limit rules |
 | A31 | The inactivity setting applies at once to everyone already signed in (idle time counts from their last activity) | Security |
+| A32 | ⚖ The managing committee's decision is **recorded in the app** by staff with `members.approve` (super admin, branch managers): meeting date + resolution no. → active; or rejected with a reason (PRD §14 Q3) | Members |
+| A33 | ⚖ Registration leaves KYC **pending** even though the registering staff ticks the declaration; someone with `members.approve` records that the originals were checked, and approval needs that first | Members |
+| A34 | Rejected applications leave the register (status filter "rejected"); refunding their fees is for the Cash module | Members |
+| A35 | Member numbers continue after the highest existing one, starting at JSV-M-1001; after 9999 they get 5 digits (JSV-M-10000) | Register member |
+| A36 | List "All" = active + pending approval + dormant. "Needs staff action" = pending approval or KYC pending / re-KYC due. "New" = joined in the last 30 days. The deposits column excludes share capital | Members list |
+| A37 | A new member belongs to the registering staff member's branch | Register member |
+| A38 | PAN is shown masked (XXXXXX234K) to everyone, like Aadhaar; full numbers are never returned | Profile |
+| A39 | ⚖ The same Aadhaar or PAN can't be registered twice, even if the earlier membership was closed (re-joining needs a rule) | Register member |
+| A40 | Nominal members also buy at least 1 share (as the form does); at most 500 shares at registration | Register member |
 
 ## Frontend changes needed (record for the frontend team)
 | ID | Screen | Change |
@@ -196,6 +231,11 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | FE-8 | My profile | Send codes: `language: 'en'`, `startPage: 'members'` (not `/members`); list start pages from `options.startPage`; Email required with the "sign-in codes are sent here" text (FE-1) |
 | FE-9 | Society settings | Money in paise, rates in basis points; send only the sections that changed; show "Saved" from `updatedAt`/`updatedBy` (gap G16); lock "Ask for an OTP on every login" on; a field for the collection target if wanted |
 | FE-10 | Daily limit rules | Send codes (`'23:59'`, `'09:00'`, `'superadmin'`), money in paise; staff counts come from `roleDefaults[].activeStaff`; show `appliesFrom` |
+| FE-12 | Register member | Send codes (gender `male`, relation `sibling` for Brother / Sister, dates `YYYY-MM-DD`), `shares` as a number; optional bank name and locality; use `/members/form-options` for the lists and next ID. The success screen shows "Fees to collect" (no receipt until the Cash module) |
+| FE-13 | Edit member | Nominee relation as a select (same codes as registration); add State; send only changed fields + `reason`; show the history from `/changes` |
+| FE-14 | Members list | Filters → query params (`status`, `kyc`, `membership`, `joined`, `loans`, `q`), stat cards from `/members/stats`, Export from `/members/export.csv` |
+| FE-15 | Member profile | Buttons for `members.approve` (gap G2): "Verify KYC", "Record committee approval" (date + resolution no.), "Reject"; activity from `/activity` |
+| FE-16 | Deactivate member | Step 1 from `/deactivation-checks`; settlement and OTP show "not available yet" (SKIP-MEM-3) |
 | FE-11 | Security & login | "Sign-in alerts by SMS" → "by email"; "Confirm top-ups with OTP" saves with `PATCH /settings/limit-rules {requireOtp}`; devices from `/me/sessions` (per-device Sign out now really signs out that device, fixing the mock) |
 
 ## Tech decisions taken while building

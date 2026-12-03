@@ -30,9 +30,12 @@ export const recordPaymentSchema = z
 export class RecordPaymentDto extends createZodDto(recordPaymentSchema) {}
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
 
+const staffBrief = z.object({ staffNo: z.string(), fullName: z.string() });
+
 export const receiptSchema = z.object({
   txnNo: z.string(),
-  receiptNo: z.string(),
+  receiptNo: z.string().nullable().describe('null while a large withdrawal waits for its countersign'),
+  status: z.enum(['completed', 'pending_countersign']).describe('pending_countersign (HTTP 202): above the society threshold, nothing paid yet, the amount is held'),
   businessDate: z.string(),
   postedAt: z.string(),
   kind: z.string(),
@@ -43,7 +46,8 @@ export const receiptSchema = z.object({
   member: z.object({ memberNo: z.string(), fullName: z.string() }),
   account: z.object({ accountNo: z.string(), product: z.string(), balanceBeforePaise: z.number().int(), balanceAfterPaise: z.number().int() }),
   sourceAccount: z.object({ accountNo: z.string(), balanceAfterPaise: z.number().int() }).nullable(),
-  postedBy: z.object({ staffNo: z.string(), fullName: z.string() }),
+  postedBy: staffBrief,
+  countersignedBy: staffBrief.nullable(),
   branch: z.object({ name: z.string() }),
 });
 export class ReceiptDto extends createZodDto(receiptSchema) {}

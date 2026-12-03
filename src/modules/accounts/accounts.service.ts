@@ -1,12 +1,12 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { and, count, eq, gt } from 'drizzle-orm';
+import { and, count, eq, gt, sql } from 'drizzle-orm';
 import type { AuthContext } from '../../common/auth/auth-context';
 import { Clock } from '../../common/clock';
 import { addMonths } from '../../common/dates';
 import { AppError, Errors, FieldErrors } from '../../common/errors';
 import { DB, type Db, type DbOrTx } from '../../db/db.module';
 import { AuditService } from '../audit/audit.service';
-import { journalLines } from '../cash/cash.schema';
+import { journalLines, transactions } from '../cash/cash.schema';
 import { PostingService, type PostingMeta } from '../cash/posting.service';
 import { assertMayHandle, buildReceipt, postingActor } from '../cash/receipt';
 import { members } from '../members/members.schema';
@@ -121,10 +121,12 @@ export class AccountsService {
       .limit(1);
     if (!row) throw Errors.notFound('Account');
     const a = row.a;
-    const [[rd], [fd], [paid]] = await Promise.all([
+    const [[rd], [fd], [paid], [held]] = await Promise.all([
       this.db.select().from(accountRdTerms).where(eq(accountRdTerms.accountId, a.id)),
       this.db.select().from(accountFdTerms).where(eq(accountFdTerms.accountId, a.id)),
       this.db.select({ n: count() }).from(journalLines).where(and(eq(journalLines.accountId, a.id), gt(journalLines.creditPaise, 0))),
+      // Withdrawals waiting for a countersign hold their amount.
+      this.db.select({ paise: sql<string>`coalesce(sum(${transactions.amountPaise}), 0)` }).from(transactions).where(and(eq(transactions.accountId, a.id), eq(transactions.status, 'pending_countersign'))),
     ]);
     return {
       accountNo: a.accountNo,
@@ -136,7 +138,8 @@ export class AccountsService {
       rateBp: a.rateBp,
       balancePaise: a.balancePaise,
       blockedPaise: a.blockedPaise,
-      availablePaise: a.balancePaise - a.blockedPaise,
+      heldPaise: Number(held.paise),
+      availablePaise: a.balancePaise - a.blockedPaise - Number(held.paise),
       member: { memberNo: row.memberNo, fullName: row.fullName, mobile: row.mobile },
       branch: { id: a.branchId, name: row.branchName },
       rd: rd ? { instalmentPaise: rd.instalmentPaise, tenureMonths: rd.tenureMonths, instalmentDay: rd.instalmentDay, maturityDate: rd.maturityDate, paidInstalments: paid.n } : null,

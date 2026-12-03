@@ -148,7 +148,7 @@ export class DepositsService {
     type Row = {
       account_no: string; product: AccountProduct; status: string; rate_bp: number; balance: string; blocked: string; opened_on: string;
       member_no: string; full_name: string; mobile: string; branch_id: string; branch_name: string;
-      instalment: string | null; tenure: number | null; maturity_rd: string | null; maturity_fd: string | null; instruction: keyof typeof INSTRUCTION_TEXT | null; paid: number;
+      held: string; instalment: string | null; tenure: number | null; maturity_rd: string | null; maturity_fd: string | null; instruction: keyof typeof INSTRUCTION_TEXT | null; paid: number;
     };
     const [rows, [{ total }]] = await Promise.all([
       this.rows<Row>(sql`
@@ -156,7 +156,8 @@ export class DepositsService {
                m.member_no, m.full_name, m.mobile, b.id as branch_id, b.name as branch_name,
                rd.instalment_paise as instalment, rd.tenure_months as tenure, rd.maturity_date::text as maturity_rd,
                fd.maturity_date::text as maturity_fd, fd.maturity_instruction as instruction,
-               (select count(*) from journal_lines l where l.account_id = a.id and l.credit_paise > 0)::int as paid
+               (select count(*) from journal_lines l where l.account_id = a.id and l.credit_paise > 0)::int as paid,
+               (select coalesce(sum(h.amount_paise), 0) from transactions h where h.account_id = a.id and h.status = 'pending_countersign') as held
         ${from} where ${where} order by a.account_no ${paging ? sql`limit ${paging.limit} offset ${paging.offset}` : sql``}`),
       this.rows<{ total: number }>(sql`select count(*)::int as total ${from} where ${where}`),
     ]);
@@ -185,7 +186,8 @@ export class DepositsService {
           rateBp: r.rate_bp,
           balancePaise: balance,
           blockedPaise: blocked,
-          availablePaise: balance - blocked,
+          heldPaise: n(r.held),
+          availablePaise: balance - blocked - n(r.held),
           detail,
           member: { memberNo: r.member_no, fullName: r.full_name, mobile: r.mobile },
           branch: { id: r.branch_id, name: r.branch_name },

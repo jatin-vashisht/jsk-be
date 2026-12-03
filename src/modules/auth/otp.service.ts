@@ -85,7 +85,7 @@ export class OtpService {
       throw otpError(HttpStatus.TOO_MANY_REQUESTS, 'OTP_RESEND_TOO_SOON', 'Please wait before asking for a new code.', { retryAfterSeconds: Math.ceil(waitMs / 1000) });
     }
     if (c.resendCount >= this.env.OTP_MAX_RESENDS) {
-      throw otpError(HttpStatus.TOO_MANY_REQUESTS, 'OTP_RESEND_LIMIT', 'Too many codes sent. Start signing in again.');
+      throw otpError(HttpStatus.TOO_MANY_REQUESTS, 'OTP_RESEND_LIMIT', c.purpose === 'approval' ? 'Too many codes sent. Start the approval again.' : 'Too many codes sent. Start signing in again.');
     }
     const code = this.newCode();
     const [updated] = await this.db
@@ -97,10 +97,16 @@ export class OtpService {
     return this.publicView(updated);
   }
 
+  /** The challenge for `purpose`, without using it (approvals check what it was issued for first). */
+  async peek(challengeId: string, purpose: OtpPurpose): Promise<Challenge> {
+    const c = await this.find(challengeId, purpose);
+    if (c.purpose !== purpose) throw this.invalidChallenge(purpose);
+    return c;
+  }
+
   /** Checks the code; on success marks the challenge used and returns it. */
   async verify(challengeId: string, code: string, purpose: OtpPurpose): Promise<Challenge> {
-    const c = await this.find(challengeId);
-    if (c.purpose !== purpose) throw this.invalidChallenge();
+    const c = await this.peek(challengeId, purpose);
     this.assertUsable(c);
     const expected = Buffer.from(c.codeHash ?? '', 'hex');
     const given = Buffer.from(this.hash(c.id, code), 'hex');
@@ -108,31 +114,32 @@ export class OtpService {
       const attempts = c.attempts + 1;
       await this.db.update(otpChallenges).set({ attempts }).where(eq(otpChallenges.id, c.id));
       const left = this.env.OTP_MAX_ATTEMPTS - attempts;
-      if (left <= 0) throw this.tooManyAttempts();
+      if (left <= 0) throw this.tooManyAttempts(c.purpose);
       throw otpError(HttpStatus.UNAUTHORIZED, 'OTP_INVALID', 'That code is not right. Please check and try again.', { attemptsLeft: left });
     }
     const [used] = await this.db.update(otpChallenges).set({ consumedAt: this.clock.now() }).where(eq(otpChallenges.id, c.id)).returning();
     return used;
   }
 
-  private async find(id: string): Promise<Challenge> {
+  private async find(id: string, purpose?: OtpPurpose): Promise<Challenge> {
     const [c] = await this.db.select().from(otpChallenges).where(eq(otpChallenges.id, id)).limit(1);
-    if (!c) throw this.invalidChallenge();
+    if (!c) throw this.invalidChallenge(purpose);
     return c;
   }
 
   private assertUsable(c: Challenge) {
-    if (c.consumedAt) throw otpError(HttpStatus.UNAUTHORIZED, 'OTP_ALREADY_USED', 'This code has already been used. Start signing in again.');
-    if (c.attempts >= this.env.OTP_MAX_ATTEMPTS) throw this.tooManyAttempts();
+    const again = c.purpose === 'approval' ? 'Ask for a new code.' : 'Start signing in again.';
+    if (c.consumedAt) throw otpError(HttpStatus.UNAUTHORIZED, 'OTP_ALREADY_USED', `This code has already been used. ${again}`);
+    if (c.attempts >= this.env.OTP_MAX_ATTEMPTS) throw this.tooManyAttempts(c.purpose);
     if (c.expiresAt.getTime() <= this.clock.now().getTime()) throw otpError(HttpStatus.UNAUTHORIZED, 'OTP_EXPIRED', 'This code has expired. Ask for a new one.');
   }
 
-  private tooManyAttempts() {
-    return otpError(HttpStatus.TOO_MANY_REQUESTS, 'OTP_TOO_MANY_ATTEMPTS', 'Too many wrong codes. Start signing in again.');
+  private tooManyAttempts(purpose: OtpPurpose) {
+    return otpError(HttpStatus.TOO_MANY_REQUESTS, 'OTP_TOO_MANY_ATTEMPTS', purpose === 'approval' ? 'Too many wrong codes. Ask for a new code.' : 'Too many wrong codes. Start signing in again.');
   }
 
-  private invalidChallenge() {
-    return otpError(HttpStatus.UNAUTHORIZED, 'OTP_CHALLENGE_INVALID', 'This sign-in attempt is not valid any more. Start again.');
+  private invalidChallenge(purpose?: OtpPurpose) {
+    return otpError(HttpStatus.UNAUTHORIZED, 'OTP_CHALLENGE_INVALID', purpose === 'approval' ? 'This approval code is not valid any more. Ask for a new one.' : 'This sign-in attempt is not valid any more. Start again.');
   }
 
   private async deliver(c: Challenge, code: string) {

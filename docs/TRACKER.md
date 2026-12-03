@@ -22,8 +22,8 @@ Work goes module by module. A module is **done** only when everything in the "De
 | 5 | **Settings** (my profile, security & signed-in devices, notification choices; society profile, rates, fees, member notifications, security policy, collection target; daily limit rules; branches) + new-device sign-in alerts | ✅ | 18 endpoints. Photo ⏭️ (Files), office networks ⏭️, rate history ⏭️ |
 | 6 | **Members & KYC** (register, list + stats + export, profile, edit with history, KYC check, committee approval/rejection, activity, deactivation checks) | ✅ | 13 endpoints. Fee collection ⏭️ (Cash), passbook ⏭️ (Deposits), deactivation itself ⏭️, uploads ⏭️ |
 | 7 | Deposit accounts **+ the money core** (accounts can't hold money without postings): double-entry ledger + PostingService (deposit, withdrawal, fee, share; idempotent; balanced journal per transaction), receipts, open SB/RD/FD, collect registration fees (opens CD + share accounts), counter deposits/withdrawals, Deposits screen, passbook | ✅ | Countersign, reversals, EMIs, interest jobs, daily limits stay in their modules. **Connected to the frontend 3 Dec** |
-| 8 | Cash: transactions register, receipt reprint, reversals, countersign of large withdrawals | 🔜 | PostingService itself is built in module 7 |
-| 9 | Daily work limits & top-ups | ⬜ | |
+| 8 | **Cash**: transactions register (filters, KPIs, net, CSV), entry details with ledger lines, receipt reprint, countersign of large withdrawals (held → approve with code / decline), reversals (whole receipt, contra entries) + **step-up approval codes** bound to action, record, amount and person | ✅ | 12 endpoints. Notifications to approvers ⏭️ (module 12), EMI / loan / interest reversals ⏭️ |
+| 9 | Daily work limits & top-ups | 🔜 | |
 | 10 | Loans (application → guarantors → approval → issue → EMIs → closure) | ⬜ | Several parts wait on answers (eligibility, tenures, approvers) |
 | 11 | Day book / day end | ⬜ | Strict vs calendar business date is an open question |
 | 12 | Notifications (in-app, email; SMS later) + BullMQ worker | ⬜ | |
@@ -50,6 +50,8 @@ Work goes module by module. A module is **done** only when everything in the "De
 
 | 3 Dec 2026 | **Module 7 connected to the frontend** (Deposits screen, Open account, Record payment, passbook, registration fees on the success screen and the profile). Backend additions it needed: the overview lists branches for the Branch filter; `GET /deposits/accounts.csv` (every matching account, not one page); accounts recorded before deposit schemes existed now count under their product's main scheme (they were missing from the schemes table and tab counts on the dev DB). Browser check: 30/30 new flows + 22/22 and 8/8 earlier flows | **391 passing**; the deposits files stay 100% covered (statements and branches) |
 
+| 3 Dec 2026 | **Cash (module 8)**: step-up approval codes (`/approvals/challenges`: the approver's own email, bound to the action, the record, the amount and the person; single-use, 5 tries, 3 resends), large withdrawals held for a countersign (amount held, no money moves, and every "available" figure — Deposits list, account details, member profile `heldPaise` — takes it off; a manager — never the person who entered it — countersigns with a code → PAY voucher dated that day; or declines with a reason), reversals by the super admin with a reason and a code (every entry on the receipt, mirror journal lines, original marked reversed, fees due again), transactions register + KPIs + CSV, entry details, receipt reprint (logged). Demo receipt numbers now carry the year (they repeated across years); the dev DB was renumbered (2,986). Checked live on the dev DB: 13/13 | **417 passing**; every branch in the new and changed cash / approvals files covered (the remaining uncovered lines in `guards.ts` and `otp.service.ts` predate this module) |
+
 ### Deposits & money API (module 7)
 | Endpoint | Screen part (PRD) | Permission |
 |---|---|---|
@@ -59,6 +61,18 @@ Work goes module by module. A module is **done** only when everything in the "De
 | `GET /accounts/:accountNo/passbook?period=fy\|3m\|30d\|all&type=all\|credit\|debit` · `/passbook.csv` | Member passbook (§5.8): running balance, opening/closing, totals, CSV | `deposits.view` |
 | `GET /deposits/overview` · `GET /deposits/accounts?tab=&status=&branchId=&q=` · `GET /deposits/accounts.csv` (same filters, every row) | Deposits screen (§5.23): KPIs, schemes, member capital, branch filter options, accounts list, Export | `deposits.view` |
 | `POST /members/:memberNo/fees` | Registration fees (§5.6 result screen): one receipt, opens CD + share accounts | `members.create` (+ `cash.post`) |
+
+### Cash API (module 8)
+| Endpoint | Screen part (PRD) | Permission |
+|---|---|---|
+| `GET /transactions?q=&period=today\|7d\|30d\|all&type=&mode=&status=completed\|pending\|failed\|reversed&page=&pageSize=` | Transactions register (§5.24): newest first, who posted it, net of the filtered set (completed only) | any of `deposits.view`, `withdrawals.view`, `repayments.view` |
+| `GET /transactions/stats` · `GET /transactions/export.csv` | KPI cards (last 30 days: collections, payouts, net inflow, needs attention) · Export | same |
+| `GET /transactions/:txnNo` | Row detail: ledger lines, other lines on the receipt, countersign and reversal links | same |
+| `GET /receipts/:receiptNo` | Reprint a receipt / voucher / reversal (every line, "duplicate", logged) | same |
+| `POST /transactions` (changed) | A withdrawal above the society threshold returns **202** `pending_countersign` (no receipt yet, amount held) instead of an error. Accounts now carry `heldPaise`; `availablePaise` = balance − blocked − held | as before |
+| `POST /approvals/challenges {action, recordId}` · `POST /approvals/challenges/:id/resend` | OTP dialog (§4.3): code to the approver's own email naming the action and amount | the action's permission |
+| `POST /transactions/:txnNo/countersign {challengeId, otp}` · `POST /transactions/:txnNo/decline {reason}` | Countersign screen (§13 gap): pay out or decline a held withdrawal | `withdrawals.approve` (branch manager, super admin); not your own entry |
+| `POST /transactions/:txnNo/reverse {reason, challengeId, otp}` | Reverse an entry (§5.20): contra entries for the whole receipt, REV number | `superadmin` |
 
 Rules the PostingService enforces: account and membership open; money leaving an account ≤ balance − blocked; cash withdrawals ≤ the cash payout cap (₹20,000, a limit rule); withdrawals above the countersign threshold (₹50,000) are refused until countersign exists; non-cash needs a reference; one posting per idempotency key; two withdrawals at once can't overdraw (row locks).
 
@@ -166,7 +180,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-FE-4 | "Keep me signed in on this device" has no effect (sessions last up to 12 h) | Not in the plan's session rules yet | Decide with the society |
 | SKIP-FE-5 | `npm run lint` in jsk-fe crashes (`hermes-parser` files missing) and `tsc` stops at `node_modules/@types/node/process.d.ts`, which is **cut off half-way** (so it never reports errors in our code). Until a reinstall, the frontend is type-checked with a temporary tsconfig that points at jsk-be's intact `@types/node` (all 175 source files pass) | Broken local `node_modules` (pre-existing); a clean `npm install` should fix it | Reinstall jsk-fe dependencies |
 | SKIP-AUTH-5 | Member portal login (member ID + mobile + SMS OTP) | Portal scope (PRD §14 Q10) and SMS provider (D7) are open | Answers to Q10 and D7 |
-| SKIP-AUTH-6 | Step-up approval OTP bound to an action/record/amount | Built with the first approval flow (top-ups or loans) | Module 9 or 10 |
+| ~~SKIP-AUTH-6~~ | ~~Step-up approval OTP bound to an action/record/amount~~ | **Done in module 8** (`ApprovalsService`; loans, top-ups, deactivation and day end register their own actions) | — |
 | SKIP-AUTH-7 | CSRF double-submit token and request rate limiting | SameSite=Lax cookie, JSON-only API, CORS allow-list and password lockout cover the basics now | Before go-live |
 | SKIP-AUTH-8 | Session cache in Redis | Sessions are read from Postgres; fine at this size | Only if needed |
 | SKIP-DASH-1 | Cashier "Today's work limit" card and "Request more limit" (`workLimit` is `null`) | Needs the Daily limits module | Module 9 |
@@ -187,8 +201,13 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-SET-6 | City name in "Where you're signed in" and in alerts (only browser · OS and IP) | Needs a GeoIP database file | Any time (MaxMind GeoLite2 is free) |
 | SKIP-SET-7 | Closing a branch only checks staff; members and accounts based there aren't checked yet | Those tables get their APIs later | Modules 6–7 |
 | SKIP-SET-8 | Cash-deposit cap as a setting (D6 says "configurable"); only the cash payout cap (₹20,000) is a setting now | Off by default (D6: cash deposits allowed) | Module 8 |
-| SKIP-DEP-1 | **Countersign of large withdrawals** (above ₹50,000 → pending until a manager approves with OTP). Refused with `COUNTERSIGN_REQUIRED` for now | Needs the approvals/OTP flow (SKIP-AUTH-6) | Module 8 |
-| SKIP-DEP-2 | Reversals (contra entry with reason + super admin OTP) | Needs approvals | Module 8 |
+| ~~SKIP-DEP-1~~ | ~~Countersign of large withdrawals~~ | **Done in module 8** | — |
+| ~~SKIP-DEP-2~~ | ~~Reversals~~ | **Done in module 8** for deposits, withdrawals, fees and shares (SKIP-CASH-2 for the rest) | — |
+| SKIP-CASH-1 | Messages to approvers ("Large withdrawal needs your countersign: ₹75,000") and the SMS receipt to the member after each entry | Notifications | Module 12 |
+| SKIP-CASH-2 | Reversing EMIs, disbursals, interest and closure payouts (they change a loan schedule or come from jobs) → `REVERSAL_NOT_SUPPORTED` | Loans and interest jobs | Modules 10, 12 |
+| SKIP-CASH-3 | Receipt as a PDF (`/receipt.pdf`) and "send receipt by SMS" | The browser prints the receipt page; PDFs come with Reports | Module 14 |
+| SKIP-CASH-4 | Cheque clearing (`pending_clearance`: a cheque deposit counted only after it clears) | Not in the PRD flows; cheques post at once like the mock | Ask the society |
+| SKIP-CASH-5 | Branch scope on the register (everyone sees every branch) | Branch scoping is open (backend plan §4.4 ⚖) | Decision on branch scope |
 | SKIP-DEP-3 | Interest posting (savings quarterly, RD/FD), RD auto-debit from savings, compulsory deposit auto-debit on the 10th, FD maturity (renew / pay out) | Scheduled jobs (BullMQ) | Module 12 |
 | SKIP-DEP-4 | Daily work limits when posting cash (used + amount ≤ limit, largest single entry) | Daily limits module | Module 9 |
 | SKIP-DEP-5 | Closing an account / closure requests; liens (guarantor blocks) as records — `blocked_paise` exists, the lien rows come with Loans | Deactivation settlement and loans | Modules 8, 10 |
@@ -256,6 +275,11 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | A44 | One open savings account per member; accounts open only for **active** members (registration fees open the CD and share accounts while approval is pending) | Accounts |
 | A45 | RD instalment day = the opening day (the 28th at most); RD 12–60 months, FD 12–36 months; RD/FD rates come from the RD scheme and the single "Fixed deposit (2 years)" scheme (SKIP-SET-3) | Accounts |
 | A46 | Deposits screen "Total deposits" = savings + RD + FD; compulsory deposits and share capital are "member capital" | Deposits screen |
+| A47 | A reversal covers the **whole receipt** (everything posted together, e.g. the four registration-fee lines), and reversing a fees receipt makes the fees due again. A reversal can't itself be reversed (post a fresh entry) ⚖ | Reversals |
+| A48 | Large withdrawals: the amount is **held** while it waits (it can't be paid out twice); the PAY voucher is numbered and dated the day it is countersigned; the person who entered it can't countersign it; `withdrawals.approve` (branch manager, super admin) countersigns ⚖ | Countersign |
+| A49 | Declining a held withdrawal needs a reason but no code (nothing moves); reversing needs the super admin's code | Countersign, reversals |
+| A50 | Register KPIs cover the last 30 days including today; "Needs attention" counts every pending entry whatever its date, and failed ones in the window | Transactions |
+| A51 | Demo receipt numbers carry the date (`RCP-261112-019`); real ones are `RCPT/PAY/REV-2026-27-000123` (A42) | Demo data |
 
 ## Frontend changes needed (record for the frontend team)
 | ID | Screen | Change |
@@ -279,6 +303,11 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | FE-18 | Deposits | Overview `branches` fill the Branch filter (send `branchId`); tab counts from the overview (shown only while no other filter narrows the list); the list is server-side (`page`, `pageSize`); Export = `/deposits/accounts.csv` with the same filters |
 | FE-19 | Record payment | Modes are API codes (`cash`, `upi`, `cheque`, `neft`, `transfer` = from the member's own savings with `sourceAccountNo`); amounts in paise; send an `idempotencyKey` per attempt (a double click returns the same receipt); `INSUFFICIENT_FUNDS` → under Amount, `COUNTERSIGN_REQUIRED` → form message; the old mock daily-limit check is gone until module 9 |
 | FE-20 | Registration fees | Collect on the success screen or from the profile card (`feesReceiptNo` null); amounts from `/members/form-options` fees × shares; UPI / cheque / NEFT need a reference |
+| FE-21 | Transactions register | Filters → query params (`period`, `type`, `mode`, `status`, `q`), KPI cards from `/transactions/stats`, net from `netPaise`, row detail from `/transactions/:txnNo`, Export → `/transactions/export.csv` |
+| FE-22 | Record payment | `202` with `status: pending_countersign` → "Sent for countersign" (no receipt yet; the amount is held), not an error |
+| FE-23 | Countersign (PRD §13 gap) | Pending list = register `status=pending`; OTP dialog: `POST /approvals/challenges {action: 'txn.countersign', recordId}` → 6 digits → `/countersign`; "Decline" with a reason. Hide for the person who entered it (`OWN_ENTRY`) |
+| FE-24 | Reverse an entry (§5.20) | Reason (5+ characters) + OTP via `/approvals/challenges {action: 'txn.reverse'}` → `/reverse`; show the `actionText` ("Reverse receipt RCPT-…: 4 entries, ₹750 for …") so the super admin sees everything that will be reversed |
+| FE-25 | Receipt reprint | `GET /receipts/:receiptNo`, print "Duplicate copy" |
 | FE-11 | Security & login | "Sign-in alerts by SMS" → "by email"; "Confirm top-ups with OTP" saves with `PATCH /settings/limit-rules {requireOtp}`; devices from `/me/sessions` (per-device Sign out now really signs out that device, fixing the mock) |
 
 ## Tech decisions taken while building
@@ -293,6 +322,8 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | Ledger rules in one pure function (`journalLegs`) used by the PostingService and the demo seed | The demo data and real postings can never disagree about how money is booked |
 | Passbook and deposit figures read from the journal lines, not from the transactions table | A transfer touches two accounts; the ledger shows both sides |
 | Alert emails sent in the background (not awaited) | A slow or failing mail server must never block a sign-in or a save; moves to the BullMQ worker in module 12 |
+| Approval codes are a small registry (`ApprovalsService.register(action, {permission, describe})`) | The module that owns the record decides who may approve it and what the code says; loans, top-ups and day end add their actions without touching the approvals code |
+| Held withdrawals have no journal entry until countersigned | The ledger only ever holds money that moved; "held" is the pending rows, subtracted from what is available |
 
 ---
 

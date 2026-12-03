@@ -110,7 +110,7 @@ describe('Posting money (deposits and withdrawals)', () => {
       ]);
     });
 
-    it('only from savings, only what is not blocked, cash up to ₹20,000, above ₹50,000 needs a countersign', async () => {
+    it('only from savings, only what is not blocked, cash up to ₹20,000, above ₹50,000 waits for a countersign', async () => {
       const cd = await post({ kind: 'withdrawal', accountNo: 'CD-1001', amountPaise: 100_00, mode: 'cash' }).expect(400);
       expect(cd.body.fieldErrors).toEqual({ accountNo: 'Withdrawals are only from savings accounts' });
 
@@ -122,8 +122,8 @@ describe('Posting money (deposits and withdrawals)', () => {
       const cash = await post({ kind: 'withdrawal', accountNo: 'SB-1001', amountPaise: 25_000_00, mode: 'cash' }).expect(400);
       expect(cash.body.fieldErrors).toEqual({ amountPaise: 'Cash withdrawals above ₹20,000 must be paid by transfer or cheque' });
       await post({ kind: 'withdrawal', accountNo: 'SB-1001', amountPaise: 25_000_00, mode: 'cheque', reference: '000123' }).expect(201);
-      const big = await post({ kind: 'withdrawal', accountNo: 'SB-1001', amountPaise: 60_000_00, mode: 'neft', reference: 'NEFT-99' }).expect(409);
-      expect(big.body).toMatchObject({ code: 'COUNTERSIGN_REQUIRED', message: "Withdrawals above ₹50,000 need a manager's countersign, which isn't available yet." });
+      const big = await post({ kind: 'withdrawal', accountNo: 'SB-1001', amountPaise: 60_000_00, mode: 'neft', reference: 'NEFT-99' }).expect(202);
+      expect(big.body).toMatchObject({ status: 'pending_countersign', receiptNo: null }); // countersign.test.ts covers the rest
     });
 
     it('two withdrawals at the same moment cannot overdraw the account', async () => {

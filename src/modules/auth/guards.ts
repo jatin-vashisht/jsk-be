@@ -2,7 +2,7 @@ import { type CanActivate, type ExecutionContext, HttpStatus, Inject, Injectable
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import type { AuthContext } from '../../common/auth/auth-context';
-import { ALLOW_PASSWORD_CHANGE_PENDING, IS_PUBLIC, REQUIRED_PERMISSIONS } from '../../common/auth/decorators';
+import { ALLOW_PASSWORD_CHANGE_PENDING, ANY_PERMISSION, IS_PUBLIC, REQUIRED_PERMISSIONS } from '../../common/auth/decorators';
 import { Clock } from '../../common/clock';
 import { AppError, Errors } from '../../common/errors';
 import { ENV, type Env } from '../../config/env';
@@ -64,10 +64,12 @@ export class PermissionsGuard implements CanActivate {
 
   canActivate(ctx: ExecutionContext): boolean {
     const needed = this.reflector.getAllAndOverride<string[] | undefined>(REQUIRED_PERMISSIONS, [ctx.getHandler(), ctx.getClass()]);
-    if (!needed?.length) return true;
+    const anyOf = this.reflector.getAllAndOverride<string[] | undefined>(ANY_PERMISSION, [ctx.getHandler(), ctx.getClass()]);
+    if (!needed?.length && !anyOf?.length) return true;
     const auth = ctx.switchToHttp().getRequest<AuthedRequest>().auth;
     if (!auth) throw Errors.unauthenticated();
-    if (!needed.every((p) => auth.permissions.has(p))) throw Errors.forbidden();
+    if (needed?.length && !needed.every((p) => auth.permissions.has(p))) throw Errors.forbidden();
+    if (anyOf?.length && !anyOf.some((p) => auth.permissions.has(p))) throw Errors.forbidden();
     return true;
   }
 }

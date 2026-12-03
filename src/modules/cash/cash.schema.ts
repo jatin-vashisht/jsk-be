@@ -24,7 +24,7 @@ export const transactions = pgTable(
   {
     id: id(),
     txnNo: text().notNull().unique(), // TXN-80412
-    receiptNo: text(), // RCP-1112-019 / PAY-1112-003
+    receiptNo: text(), // RCPT-2026-27-000123 / PAY-… / REV-… (demo data: RCP-261112-019). Several entries share one only when posted together (fees)
     businessDate: isoDate().notNull(),
     postedAt: tstz().notNull().defaultNow(),
     type: text().$type<TxnType>().notNull(),
@@ -43,6 +43,11 @@ export const transactions = pgTable(
       .references(() => branches.id),
     reversalOfTxnId: uuid(),
     idempotencyKey: text().unique(),
+    /** Large withdrawals (above the society threshold): who countersigned, and when the money moved. */
+    countersignedByStaffId: uuid().references(() => staff.id),
+    countersignedAt: tstz(),
+    /** Why it was declined ("Declined: …") or reversed (the reason given). */
+    statusReason: text(),
     createdAt: createdAt(),
   },
   (t) => [
@@ -56,6 +61,9 @@ export const transactions = pgTable(
     index('txn_loan_idx').on(t.loanId),
     index('txn_account_idx').on(t.accountId),
     index('txn_staff_date_idx').on(t.postedByStaffId, t.businessDate),
+    index('txn_receipt_idx').on(t.receiptNo),
+    index('txn_status_idx').on(t.status),
+    index('txn_reversal_of_idx').on(t.reversalOfTxnId),
   ],
 );
 
@@ -132,7 +140,7 @@ export const journalLines = pgTable(
   ],
 );
 
-/** Receipt counters per series (RCPT money in, PAY money out) and financial year. */
+/** Receipt counters per series (RCPT money in, PAY money out, REV reversals) and financial year. */
 export const receiptSequences = pgTable(
   'receipt_sequences',
   {

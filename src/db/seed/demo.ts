@@ -334,7 +334,8 @@ export async function seedDemo(db: Db, ref: ReferenceIds, staffIds: Record<strin
     t.txnNo = `TXN-${String(10_001 + i)}`;
     const key = `${t.businessDate}-${t.direction}`;
     perDay[key] = (perDay[key] ?? 0) + 1;
-    t.receiptNo = `${t.direction === 'in' ? 'RCP' : 'PAY'}-${t.businessDate!.slice(5, 7)}${t.businessDate!.slice(8, 10)}-${String(perDay[key]).padStart(3, '0')}`;
+    // Demo receipt numbers carry the date (RCP-261112-019), so each one is a single document.
+    t.receiptNo = `${t.direction === 'in' ? 'RCP' : 'PAY'}-${t.businessDate!.slice(2, 4)}${t.businessDate!.slice(5, 7)}${t.businessDate!.slice(8, 10)}-${String(perDay[key]).padStart(3, '0')}`;
   });
   for (const a of accountRows) a.balancePaise = balance[a.id!] ?? 0;
 

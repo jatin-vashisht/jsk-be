@@ -353,8 +353,10 @@ export class MembersService {
       this.db.select({ id: branches.id, name: branches.name }).from(branches).where(eq(branches.id, m.branchId)),
       this.db.select().from(memberNominees).where(eq(memberNominees.memberId, m.id)).orderBy(asc(memberNominees.createdAt)).limit(1),
       this.db.select().from(memberBankAccounts).where(and(eq(memberBankAccounts.memberId, m.id), isNull(memberBankAccounts.validTo))).limit(1),
-      this.rows<{ account_no: string; product: string; status: string; balance_paise: number; blocked_paise: number; rate_bp: number; opened_on: string }>(
-        sql`select account_no, product, status, balance_paise, blocked_paise, rate_bp, opened_on::text as opened_on from accounts where member_id = ${m.id}`,
+      this.rows<{ account_no: string; product: string; status: string; balance_paise: number; blocked_paise: number; held: string; rate_bp: number; opened_on: string }>(
+        sql`select account_no, product, status, balance_paise, blocked_paise, rate_bp, opened_on::text as opened_on,
+                   (select coalesce(sum(h.amount_paise), 0) from transactions h where h.account_id = accounts.id and h.status = 'pending_countersign') as held
+            from accounts where member_id = ${m.id}`,
       ),
       this.rows<{
         loan_no: string;
@@ -389,7 +391,7 @@ export class MembersService {
     const person = (id: string | null) => MembersService.person(people, id);
 
     const accountsOut = accountRows
-      .map((a) => ({ accountNo: a.account_no, product: a.product, status: a.status, balancePaise: n(a.balance_paise), blockedPaise: n(a.blocked_paise), rateBp: n(a.rate_bp), openedOn: a.opened_on }))
+      .map((a) => ({ accountNo: a.account_no, product: a.product, status: a.status, balancePaise: n(a.balance_paise), blockedPaise: n(a.blocked_paise), heldPaise: n(a.held), rateBp: n(a.rate_bp), openedOn: a.opened_on }))
       .sort((x, y) => Number(y.status === 'active') - Number(x.status === 'active') || PRODUCT_ORDER.indexOf(x.product) - PRODUCT_ORDER.indexOf(y.product) || x.accountNo.localeCompare(y.accountNo));
     const deposits = accountsOut.filter((a) => a.status === 'active' && a.product !== 'SHARE');
     const shareCapitalPaise = accountsOut.filter((a) => a.status === 'active' && a.product === 'SHARE').reduce((s, a) => s + a.balancePaise, 0);

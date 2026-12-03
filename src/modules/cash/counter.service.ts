@@ -1,17 +1,24 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import type { AuthContext } from '../../common/auth/auth-context';
-import { AppError, Errors, FieldErrors } from '../../common/errors';
+import { Errors, FieldErrors } from '../../common/errors';
 import { rupees } from '../../common/money';
 import { DB, type Db } from '../../db/db.module';
 import { accounts } from '../accounts/accounts.schema';
 import { members } from '../members/members.schema';
 import { SocietyPolicy } from '../settings/society-policy';
 import type { RecordPaymentInput } from './cash.dto';
+import type { TxnMode } from './cash.schema';
 import { PostingService, type PostingMeta } from './posting.service';
 import { assertMayHandle, buildReceipt, postingActor } from './receipt';
 
-const MODE_TEXT = { cash: 'Cash', upi: 'UPI', cheque: 'Cheque', neft: 'NEFT', transfer: 'Transfer' } as const;
+const MODE_TEXT: Record<TxnMode, string> = { cash: 'Cash', upi: 'UPI', cheque: 'Cheque', neft: 'NEFT', transfer: 'Transfer', auto_debit: 'Auto-debit', system: 'System' };
+
+/** Passbook wording for counter entries: "UPI deposit · SB-1001", "Transfer from SB-1001 · RD-1001-01", "Cash withdrawal · SB-1001". */
+export function counterNarration(kind: 'deposit' | 'withdrawal', mode: TxnMode, accountNo: string, sourceAccountNo?: string | null) {
+  const what = kind === 'deposit' ? (sourceAccountNo ? `Transfer from ${sourceAccountNo}` : `${MODE_TEXT[mode]} deposit`) : `${MODE_TEXT[mode]} withdrawal`;
+  return `${what} · ${accountNo}`;
+}
 
 /**
  * Record payment at the counter (PRD §5.25): checks who may do it and the counter rules, then hands
@@ -44,17 +51,15 @@ export class CounterService {
       }
     }
 
+    // Above the society threshold a withdrawal waits for a manager's countersign (the amount is held).
+    let hold = false;
     if (input.kind === 'withdrawal') {
       const cap = await this.policy.cashPayoutCapPaise();
       if (input.mode === 'cash' && input.amountPaise > cap) throw new FieldErrors({ amountPaise: `Cash withdrawals above ${rupees(cap)} must be paid by transfer or cheque` });
-      const countersign = await this.policy.withdrawalApprovalAbovePaise();
-      if (input.amountPaise > countersign) {
-        throw new AppError(HttpStatus.CONFLICT, 'COUNTERSIGN_REQUIRED', `Withdrawals above ${rupees(countersign)} need a manager's countersign, which isn't available yet.`);
-      }
+      hold = input.amountPaise > (await this.policy.withdrawalApprovalAbovePaise());
     }
 
     const [member] = await this.db.select({ memberNo: members.memberNo, fullName: members.fullName }).from(members).where(eq(members.id, account.memberId));
-    const what = input.kind === 'deposit' ? (source ? `Transfer from ${source.accountNo}` : `${MODE_TEXT[input.mode]} deposit`) : `${MODE_TEXT[input.mode]} withdrawal`;
     const posted = await this.posting.post(
       {
         type: input.kind,
@@ -65,8 +70,9 @@ export class CounterService {
         sourceAccountId: source?.id ?? null,
         reference: input.reference,
         remarks: input.remarks,
-        narration: `${what} · ${account.accountNo}`,
+        narration: counterNarration(input.kind, input.mode, account.accountNo, source?.accountNo),
         idempotencyKey: input.idempotencyKey,
+        hold,
       },
       postingActor(auth),
       meta,

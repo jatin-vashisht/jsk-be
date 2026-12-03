@@ -21,12 +21,17 @@ export function buildReceipt(a: {
   accountId: string;
   sourceAccountId?: string | null;
   auth: AuthContext;
+  /** A countersigned withdrawal: the voucher names who entered it and who countersigned it. */
+  postedBy?: { staffNo: string; fullName: string };
+  branchName?: string;
+  countersignedBy?: { staffNo: string; fullName: string } | null;
 }) {
   const target = a.posted.balances.get(a.accountId)!;
   const from = a.sourceAccountId ? a.posted.balances.get(a.sourceAccountId) : undefined;
   return {
     txnNo: a.posted.txnNo,
     receiptNo: a.posted.receiptNo,
+    status: a.posted.status,
     businessDate: a.posted.businessDate,
     postedAt: a.posted.postedAt.toISOString(),
     kind: a.kind,
@@ -37,7 +42,8 @@ export function buildReceipt(a: {
     member: a.member,
     account: { accountNo: target.accountNo, product: target.product, balanceBeforePaise: target.beforePaise, balanceAfterPaise: target.afterPaise },
     sourceAccount: from ? { accountNo: from.accountNo, balanceAfterPaise: from.afterPaise } : null,
-    postedBy: { staffNo: a.auth.staff.staffNo, fullName: a.auth.staff.fullName },
-    branch: { name: a.auth.staff.branchName },
+    postedBy: a.postedBy ?? { staffNo: a.auth.staff.staffNo, fullName: a.auth.staff.fullName },
+    countersignedBy: a.countersignedBy ?? null,
+    branch: { name: a.branchName ?? a.auth.staff.branchName },
   };
 }

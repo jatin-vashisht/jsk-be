@@ -220,7 +220,9 @@ export const profileSchema = z.object({
     guaranteeingPaise: z.number().int(),
     guaranteeingLoans: z.number().int(),
   }),
-  accounts: z.array(z.object({ accountNo: z.string(), product: z.string(), status: z.string(), balancePaise: z.number().int(), blockedPaise: z.number().int(), rateBp: z.number().int(), openedOn: z.string() })),
+  accounts: z.array(
+    z.object({ accountNo: z.string(), product: z.string(), status: z.string(), balancePaise: z.number().int(), blockedPaise: z.number().int(), heldPaise: z.number().int().describe('Withdrawals waiting for a countersign'), rateBp: z.number().int(), openedOn: z.string() }),
+  ),
   loans: z.array(
     z.object({
       loanNo: z.string(),

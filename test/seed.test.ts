@@ -75,6 +75,14 @@ describe('demo seed data', () => {
     expect(terms.fd_terms).toBe(terms.fd);
   });
 
+  it('a receipt number is one document: one day, never reused (reprints and reversals go by receipt)', async () => {
+    const [r] = await q<{ shared: string; missing: string }>(sql`
+      select (select count(*) from (select receipt_no from transactions group by receipt_no having count(distinct business_date) > 1 or count(distinct member_id) > 1) x) as shared,
+             (select count(*) from transactions where receipt_no is null) as missing`);
+    expect(Number(r.shared)).toBe(0);
+    expect(Number(r.missing)).toBe(0);
+  });
+
   it('every paid instalment has exactly one EMI receipt with an allocation', async () => {
     const [r] = await q<{ paid: string; allocs: string; emis: string }>(sql`
       select (select count(*) from loan_installments where paid_paise = emi_paise) as paid,

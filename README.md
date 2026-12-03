@@ -97,7 +97,9 @@ src/
                    "Your account" /me (profile, security, signed-in devices, notification choices)
     settings/      society settings, daily limit rules, branches; SocietyPolicy (read side for other modules)
     members/       register, list, profile, edit + history, KYC check, committee decision, deactivation checks
-    cash/          ledger (chart of accounts, journal), PostingService (the only way money moves), counter deposits/withdrawals
+    approvals/     step-up approval codes (to the approver's email, bound to action + record + amount)
+    cash/          ledger (chart of accounts, journal), PostingService (the only way money moves), counter deposits/withdrawals,
+                   transactions register, receipt reprint, countersign of large withdrawals, reversals
     accounts/      open SB/RD/FD, account details, Deposits screen, passbook (from the ledger)
     loans/         tables so far; the API comes with the Loans module
     health/

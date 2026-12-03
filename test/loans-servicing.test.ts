@@ -87,6 +87,8 @@ describe('Loans: EMIs to closure', () => {
   });
 
   it('late: penal 2% a month by the day comes first; part payments; overdue, then NPA', async () => {
+    await at('2026-12-06T11:00:00+05:30');
+    expect((await call('get', `/loans/${LOAN}`).expect(200)).body.statusLabel).toBe('Overdue 1 day');
     await at('2026-12-20T11:00:00+05:30'); // EMI 1 is 15 days late
     const due = (await call('get', `/loans/${LOAN}/due`).expect(200)).body;
     expect(due).toMatchObject({ overdueEmis: 1, overduePaise: 9_415_00, penalPaise: 94_00, duePaise: 9_509_00 });

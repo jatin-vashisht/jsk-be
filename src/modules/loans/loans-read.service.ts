@@ -52,7 +52,7 @@ const STAGE_LABEL: Record<string, string> = {
 /** "Regular", "Due this week", "Overdue 12 days", "NPA · 45 days", "Closed 3 Nov 2026", "Pending approval"… */
 export function loanStatusLabel(status: string, health: LoanHealth | null, closedOn: string | null) {
   if (status === 'active' && health) {
-    return health.status === 'npa' ? `NPA · ${health.daysOverdue} days` : health.status === 'overdue' ? `Overdue ${health.daysOverdue} days` : health.status === 'due_soon' ? 'Due this week' : 'Regular';
+    return health.status === 'npa' ? `NPA · ${health.daysOverdue} days` : health.status === 'overdue' ? `Overdue ${health.daysOverdue} day${health.daysOverdue === 1 ? '' : 's'}` : health.status === 'due_soon' ? 'Due this week' : 'Regular';
   }
   if (status === 'closed') return `Closed ${formatDate(closedOn!)}`;
   return STAGE_LABEL[status];

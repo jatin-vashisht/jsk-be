@@ -18,6 +18,7 @@ const round1 = (v: number) => Math.round(v * 10) / 10;
 const like = (q: string) => `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
 const INSTRUCTION_TEXT = { renew: 'renews', payout_sb: 'pays out to savings', payout_bank: 'pays out to the bank account' } as const;
 const DEPOSIT_PRODUCTS = sql.raw(`('SB', 'RD', 'FD')`);
+const STATUS_TEXT = { active: 'Active', closure_requested: 'Closure requested', matured: 'Matured', closed: 'Closed' } as const;
 
 /**
  * Read side of deposits (PRD §5.23 Deposits screen, §5.8 passbook). Everything money-related is read
@@ -38,7 +39,7 @@ export class DepositsService {
   async overview() {
     const today = this.clock.today();
     const fyStart = `${fiscalYear(today).slice(0, 4)}-04-01`;
-    const [[tot], [month], [maturing], [interest], schemes, capital] = await Promise.all([
+    const [[tot], [month], [maturing], [interest], schemes, capital, branchList] = await Promise.all([
       this.rows<{ accounts: number; balance: string; blocked: string; blocked_accounts: number }>(sql`
         select count(*)::int as accounts, coalesce(sum(balance_paise), 0) as balance, coalesce(sum(blocked_paise), 0) as blocked,
                count(*) filter (where blocked_paise > 0)::int as blocked_accounts
@@ -53,14 +54,19 @@ export class DepositsService {
         where a.status = 'active' and f.maturity_date between ${today} and ${addDays(today, 30)}`),
       this.rows<{ paise: string }>(sql`select coalesce(sum(amount_paise), 0) as paise from transactions where type = 'interest' and status = 'completed' and business_date >= ${fyStart}`),
       this.rows<{ product: AccountProduct; accounts: number; balance: string; blocked: string; rate_bp: number; name: string }>(sql`
+        with s as (
+          select id, product, name, rate_bp, sort_order, row_number() over (partition by product order by sort_order) as main
+          from deposit_schemes where active and product in ${DEPOSIT_PRODUCTS}
+        )
         select s.product, s.name, s.rate_bp, count(a.id)::int as accounts, coalesce(sum(a.balance_paise), 0) as balance, coalesce(sum(a.blocked_paise), 0) as blocked
-        from deposit_schemes s
-        left join accounts a on a.scheme_id = s.id and a.status = 'active'
-        where s.active and s.product in ${DEPOSIT_PRODUCTS}
-        group by s.id order by s.sort_order`),
+        from s
+        -- Accounts recorded before schemes existed have none: they count under their product's main scheme.
+        left join accounts a on a.status = 'active' and (a.scheme_id = s.id or (a.scheme_id is null and s.main = 1 and a.product = s.product))
+        group by s.id, s.product, s.name, s.rate_bp, s.sort_order order by s.sort_order`),
       this.rows<{ product: string; paise: string; members: number }>(sql`
         select product, coalesce(sum(balance_paise), 0) as paise, count(distinct member_id)::int as members
         from accounts where status = 'active' and product in ('SHARE', 'CD') group by product`),
+      this.branchOptions(),
     ]);
     const total = n(tot.balance);
     const before = total - n(month.net);
@@ -80,10 +86,50 @@ export class DepositsService {
       },
       schemes: schemes.map((s) => ({ product: s.product, name: s.name, rateBp: s.rate_bp, accounts: s.accounts, balancePaise: n(s.balance), blockedPaise: n(s.blocked), sharePct: total ? round1((n(s.balance) / total) * 100) : 0 })),
       memberCapital: { shareCapital: cap('SHARE'), compulsory: cap('CD') },
+      branches: branchList,
     };
   }
 
+  /** Branch filter options: open offices, plus any branch that still holds deposit accounts. */
+  private branchOptions() {
+    return this.rows<{ id: string; name: string }>(sql`
+      select b.id, b.name from branches b
+      where (b.active and b.kind = 'office') or exists (select 1 from accounts a where a.branch_id = b.id and a.product in ${DEPOSIT_PRODUCTS})
+      order by b.sort_order, b.name`);
+  }
+
   async list(q: ListQuery) {
+    return this.query(q, { limit: q.pageSize, offset: (q.page - 1) * q.pageSize });
+  }
+
+  /** The filtered list as CSV: every matching account, not one page. */
+  async listCsv(q: Omit<ListQuery, 'page' | 'pageSize'>) {
+    const { items } = await this.query({ ...q, page: 1, pageSize: 0 }, null);
+    const r = (paise: number) => paise / 100;
+    return {
+      filename: `deposit-accounts-${this.clock.today()}.csv`,
+      csv: toCsv([
+        ['Account', 'Member ID', 'Member', 'Mobile', 'Scheme', 'Rate (% p.a.)', 'Balance (₹)', 'Blocked (₹)', 'Available (₹)', 'Details', 'Status', 'Branch', 'Opened on'],
+        ...items.map((a) => [
+          a.accountNo,
+          a.member.memberNo,
+          a.member.fullName,
+          a.member.mobile,
+          a.productName,
+          a.rateBp / 100,
+          r(a.balancePaise),
+          r(a.blockedPaise),
+          r(a.availablePaise),
+          a.detail,
+          STATUS_TEXT[a.status as keyof typeof STATUS_TEXT],
+          a.branch.name,
+          a.openedOn,
+        ]),
+      ]),
+    };
+  }
+
+  private async query(q: ListQuery, paging: { limit: number; offset: number } | null) {
     const conds: SQL[] = [q.tab === 'all' || q.tab === 'blocked' ? sql`a.product in ${DEPOSIT_PRODUCTS}` : sql`a.product = ${q.tab}`];
     if (q.tab === 'blocked') conds.push(sql`a.blocked_paise > 0`);
     if (q.status !== 'all') conds.push(sql`a.status = ${q.status}`);
@@ -111,7 +157,7 @@ export class DepositsService {
                rd.instalment_paise as instalment, rd.tenure_months as tenure, rd.maturity_date::text as maturity_rd,
                fd.maturity_date::text as maturity_fd, fd.maturity_instruction as instruction,
                (select count(*) from journal_lines l where l.account_id = a.id and l.credit_paise > 0)::int as paid
-        ${from} where ${where} order by a.account_no limit ${q.pageSize} offset ${(q.page - 1) * q.pageSize}`),
+        ${from} where ${where} order by a.account_no ${paging ? sql`limit ${paging.limit} offset ${paging.offset}` : sql``}`),
       this.rows<{ total: number }>(sql`select count(*)::int as total ${from} where ${where}`),
     ]);
     return {

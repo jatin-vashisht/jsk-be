@@ -1,6 +1,8 @@
 import { eq } from 'drizzle-orm';
 import type { ReferenceIds } from '../src/db/seed/reference';
 import { accountFdTerms, accounts } from '../src/modules/accounts/accounts.schema';
+import { members } from '../src/modules/members/members.schema';
+import { branches } from '../src/modules/settings/settings.schema';
 import { createTestApp, type TestApp } from './helpers/app';
 import { resetDb } from './helpers/db';
 import { factories } from './helpers/factories';
@@ -112,6 +114,52 @@ describe('Deposits overview, accounts list and passbook', () => {
         { product: 'FD', name: 'Fixed deposit (2 years)', rateBp: 750, accounts: 1, balancePaise: 1_00_000_00, blockedPaise: 0, sharePct: 93 },
       ]);
       expect(body.memberCapital).toEqual({ shareCapital: { paise: 100_00, members: 1 }, compulsory: { paise: 500_00, members: 1 } });
+      // For the Branch filter: open offices (not field zones), in display order.
+      expect(body.branches).toEqual([
+        { id: ref.branches.HO, name: 'Head Office, Badli' },
+        { id: ref.branches.BADLI, name: 'Badli Branch' },
+      ]);
+    });
+
+    it('accounts recorded without a scheme (before schemes existed) count under their product’s main scheme', async () => {
+      const [sb] = await t.db.select().from(accounts).where(eq(accounts.accountNo, 'SB-1001'));
+      await factories(t.db, ref).account(sb.memberId, { product: 'SB', balance: 4_000, no: 'SB-1001-2' });
+      await factories(t.db, ref).account(sb.memberId, { product: 'FD', balance: 20_000, no: 'FD-1001-09' });
+      await factories(t.db, ref).account(sb.memberId, { product: 'FD', balance: 5_000, no: 'FD-1001-08', status: 'closed' });
+      const { body } = await api('get', '/deposits/overview').expect(200);
+      expect(body.schemes.map((s: { product: string; accounts: number; balancePaise: number }) => [s.product, s.accounts, s.balancePaise])).toEqual([
+        ['SB', 2, 10_000_00],
+        ['RD', 1, 1_500_00],
+        ['FD', 2, 1_20_000_00],
+      ]);
+      expect(body.totals).toMatchObject({ accounts: 5, depositsPaise: 1_31_500_00 });
+    });
+
+    it('the Branch filter keeps a closed branch while it still holds deposit accounts', async () => {
+      await t.db.update(branches).set({ active: false }).where(eq(branches.id, ref.branches.HO));
+      await t.db.update(branches).set({ active: false }).where(eq(branches.id, ref.branches.BADLI));
+      const { body } = await api('get', '/deposits/overview').expect(200);
+      expect(body.branches).toEqual([{ id: ref.branches.HO, name: 'Head Office, Badli' }]);
+    });
+
+    it('exports the filtered accounts as CSV (every page, not just the first)', async () => {
+      const res = await api('get', '/deposits/accounts.csv').expect(200);
+      expect(res.headers['content-type']).toMatch(/text\/csv/);
+      expect(res.headers['content-disposition']).toBe('attachment; filename="deposit-accounts-2026-11-12.csv"');
+      const lines = res.text.trim().split('\n');
+      expect(lines[0]).toBe('Account,Member ID,Member,Mobile,Scheme,Rate (% p.a.),Balance (₹),Blocked (₹),Available (₹),Details,Status,Branch,Opened on');
+      expect(lines).toHaveLength(4);
+      const [m] = await t.db.select().from(members).where(eq(members.memberNo, 'JSV-M-1001'));
+      expect(lines[3]).toBe(`SB-1001,JSV-M-1001,Ramesh Kumar Gupta,${m.mobile},Savings,4,6000,0,6000,Withdrawable,Active,"Head Office, Badli",2026-11-12`);
+      expect(lines[1]).toBe(`FD-1001-01,JSV-M-1001,Ramesh Kumar Gupta,${m.mobile},Fixed deposit,7.5,100000,0,100000,Matures 12 Nov 2028 · pays out to savings,Active,"Head Office, Badli",2026-11-12`);
+      // Same filters as the list; 25 rows are more than one page of 10.
+      for (let i = 0; i < 22; i++) await factories(t.db, ref).account(m.id, { product: 'RD', balance: 100, no: `RD-1001-${String(i + 20)}` });
+      await t.db.update(accounts).set({ status: 'closure_requested' }).where(eq(accounts.accountNo, 'RD-1001-20'));
+      expect((await api('get', '/deposits/accounts.csv?tab=RD&status=all').expect(200)).text.trim().split('\n')).toHaveLength(24);
+      const closure = (await api('get', '/deposits/accounts.csv?status=closure_requested').expect(200)).text.trim().split('\n');
+      expect(closure[1]).toMatch(/^RD-1001-20,.*,Closure requested,/);
+      const de = await createStaff(t.db, ref, { role: 'DATA_ENTRY' });
+      await api('get', '/deposits/accounts.csv', undefined, await signIn(t, de.username)).expect(403);
     });
 
     it('accounts list: tabs, search, details (not compulsory or shares)', async () => {

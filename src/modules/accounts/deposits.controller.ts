@@ -1,5 +1,6 @@
-import { Controller, Get, Inject, Query } from '@nestjs/common';
-import { ApiCookieAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Controller, Get, Inject, Query, Res } from '@nestjs/common';
+import { ApiCookieAuth, ApiOkResponse, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { RequirePermissions } from '../../common/auth/decorators';
@@ -30,6 +31,7 @@ class DepositsOverviewDto extends createZodDto(
     }),
     schemes: z.array(z.object({ product: z.string(), name: z.string(), rateBp: z.number().int(), accounts: z.number().int(), balancePaise: money, blockedPaise: money, sharePct: z.number() })),
     memberCapital: z.object({ shareCapital: z.object({ paise: money, members: z.number().int() }), compulsory: z.object({ paise: money, members: z.number().int() }) }),
+    branches: z.array(z.object({ id: z.uuid(), name: z.string() })).describe('Branch filter: open offices, plus any branch still holding deposit accounts'),
   }),
 ) {}
 
@@ -77,5 +79,16 @@ export class DepositsController {
   @ApiOkResponse({ type: DepositListDto })
   list(@Query() q: DepositListQueryDto) {
     return this.deposits.list(q);
+  }
+
+  @Get('accounts.csv')
+  @ApiProduces('text/csv')
+  @ApiOperation({ summary: 'The filtered accounts list as CSV (every matching account, not one page)' })
+  @ApiOkResponse({ schema: { type: 'string' }, description: 'CSV file (deposit-accounts-2026-11-12.csv)' })
+  async listCsv(@Query() q: DepositListQueryDto, @Res({ passthrough: true }) res: Response) {
+    const { filename, csv } = await this.deposits.listCsv(q);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return csv;
   }
 }

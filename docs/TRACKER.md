@@ -21,7 +21,7 @@ Work goes module by module. A module is **done** only when everything in the "De
 | 4 | **Staff** (list, stats, export, add + drafts, profile, edit, disable/enable, reset password, login activity, day's transactions) + change password, temporary passwords, login hours | ✅ | 17 endpoints. Limit columns/tabs ⏭️ (Daily limits module), uploads ⏭️ (Files) |
 | 5 | **Settings** (my profile, security & signed-in devices, notification choices; society profile, rates, fees, member notifications, security policy, collection target; daily limit rules; branches) + new-device sign-in alerts | ✅ | 18 endpoints. Photo ⏭️ (Files), office networks ⏭️, rate history ⏭️ |
 | 6 | **Members & KYC** (register, list + stats + export, profile, edit with history, KYC check, committee approval/rejection, activity, deactivation checks) | ✅ | 13 endpoints. Fee collection ⏭️ (Cash), passbook ⏭️ (Deposits), deactivation itself ⏭️, uploads ⏭️ |
-| 7 | Deposit accounts **+ the money core** (accounts can't hold money without postings): double-entry ledger + PostingService (deposit, withdrawal, fee, share; idempotent; balanced journal per transaction), receipts, open SB/RD/FD, collect registration fees (opens CD + share accounts), counter deposits/withdrawals, Deposits screen, passbook | ✅ | Countersign, reversals, EMIs, interest jobs, daily limits stay in their modules |
+| 7 | Deposit accounts **+ the money core** (accounts can't hold money without postings): double-entry ledger + PostingService (deposit, withdrawal, fee, share; idempotent; balanced journal per transaction), receipts, open SB/RD/FD, collect registration fees (opens CD + share accounts), counter deposits/withdrawals, Deposits screen, passbook | ✅ | Countersign, reversals, EMIs, interest jobs, daily limits stay in their modules. **Connected to the frontend 3 Dec** |
 | 8 | Cash: transactions register, receipt reprint, reversals, countersign of large withdrawals | 🔜 | PostingService itself is built in module 7 |
 | 9 | Daily work limits & top-ups | ⬜ | |
 | 10 | Loans (application → guarantors → approval → issue → EMIs → closure) | ⬜ | Several parts wait on answers (eligibility, tenures, approvers) |
@@ -48,6 +48,8 @@ Work goes module by module. A module is **done** only when everything in the "De
 
 | 3 Dec 2026 | **Deposits & money core (module 7)**: chart of accounts and double-entry ledger (every entry must balance — deferred DB trigger; journal is append-only), PostingService (locks the accounts, rules, TXN/RCPT/PAY numbering per financial year, balanced journal, balance caches, audit; idempotency keys), counter deposits/withdrawals, opening SB/RD/FD, registration fees on one receipt (opens CD + share accounts), Deposits screen and passbook from the ledger. Demo data now has a journal entry for every transaction (balances = ledger, debits = credits). Checked live on the dev DB (its older demo transactions backfilled into the ledger): 11/11 | **388 passing**; every branch in the module's own files covered |
 
+| 3 Dec 2026 | **Module 7 connected to the frontend** (Deposits screen, Open account, Record payment, passbook, registration fees on the success screen and the profile). Backend additions it needed: the overview lists branches for the Branch filter; `GET /deposits/accounts.csv` (every matching account, not one page); accounts recorded before deposit schemes existed now count under their product's main scheme (they were missing from the schemes table and tab counts on the dev DB). Browser check: 30/30 new flows + 22/22 and 8/8 earlier flows | **391 passing**; the deposits files stay 100% covered (statements and branches) |
+
 ### Deposits & money API (module 7)
 | Endpoint | Screen part (PRD) | Permission |
 |---|---|---|
@@ -55,7 +57,7 @@ Work goes module by module. A module is **done** only when everything in the "De
 | `POST /accounts` | Open savings (optional opening deposit), RD (first instalment), FD (principal, term, maturity instruction) | `deposits.create` (+ `cash.post`) |
 | `GET /accounts/:accountNo` | Account details, RD/FD terms | `deposits.view` |
 | `GET /accounts/:accountNo/passbook?period=fy\|3m\|30d\|all&type=all\|credit\|debit` · `/passbook.csv` | Member passbook (§5.8): running balance, opening/closing, totals, CSV | `deposits.view` |
-| `GET /deposits/overview` · `GET /deposits/accounts?tab=&status=&branchId=&q=` | Deposits screen (§5.23): KPIs, schemes, member capital, accounts list | `deposits.view` |
+| `GET /deposits/overview` · `GET /deposits/accounts?tab=&status=&branchId=&q=` · `GET /deposits/accounts.csv` (same filters, every row) | Deposits screen (§5.23): KPIs, schemes, member capital, branch filter options, accounts list, Export | `deposits.view` |
 | `POST /members/:memberNo/fees` | Registration fees (§5.6 result screen): one receipt, opens CD + share accounts | `members.create` (+ `cash.post`) |
 
 Rules the PostingService enforces: account and membership open; money leaving an account ≤ balance − blocked; cash withdrawals ≤ the cash payout cap (₹20,000, a limit rule); withdrawals above the countersign threshold (₹50,000) are refused until countersign exists; non-cash needs a reference; one posting per idempotency key; two withdrawals at once can't overdraw (row locks).
@@ -123,7 +125,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 ---
 
 ### Frontend connection (jsk-fe, 2–3 Dec 2026, **uncommitted local changes, not pushed**)
-`jsk-fe` forwards `/api/v1/*` to this backend (`next.config.ts` rewrites, `API_URL` in `jsk-fe/.env.local`), same origin as production behind Caddy. Checked in a visible browser: **22/22 flows** (2 Dec: login, dashboards, staff) + **22/22 flows** (3 Dec: members and settings) + an 8-flow re-check of the 2 Dec screens, no console errors.
+`jsk-fe` forwards `/api/v1/*` to this backend (`next.config.ts` rewrites, `API_URL` in `jsk-fe/.env.local`), same origin as production behind Caddy. Checked in a visible browser: **22/22 flows** (2 Dec: login, dashboards, staff) + **22/22 flows** (3 Dec: members and settings) + **30/30 flows** (3 Dec: deposits, fees, record payment, passbook) + an 8-flow re-check of the 2 Dec screens, no console errors other than the error responses the checks provoke on purpose.
 
 | Screen | Live from the API | Still demo data ("Preview" tag) |
 |---|---|---|
@@ -135,8 +137,11 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | Add staff | ✅ next ID, roles/defaults, branches, managers, create + temporary password dialog, save draft | Photo / ID uploads |
 | Staff profile | ✅ overview, permissions, login activity, today's transactions, reset/disable/enable | Limit history, top up |
 | Members list | ✅ list, search, every filter (server-side), stat cards (the "Pending KYC / approval" card = `status=needs_action`), paging, export CSV, export selected | Import, Send SMS, row ⋯ menu ("not available yet") |
-| Register member | ✅ form → `POST /members` with field errors from the API (e.g. duplicate Aadhaar), success screen with "Fees to collect" | Document uploads (optional for now), receipt (Cash module) |
-| Member profile | ✅ header + KPIs, accounts, loans, guarantees, personal, KYC & bank (masked), nominee, recent activity, **Waiting for staff action** (KYC check, committee approval/rejection) | Passbook entries (Deposits module; balances shown) |
+| Register member | ✅ form → `POST /members` with field errors from the API (e.g. duplicate Aadhaar), success screen: **collect the fees there** (cash / UPI / cheque / NEFT → one receipt, CD + share accounts opened) | Document uploads (optional for now) |
+| Member profile | ✅ header + KPIs, accounts (+ **Open account**), loans, guarantees, personal, KYC & bank (masked), nominee, recent activity, **Waiting for staff action** (KYC check, committee approval/rejection), **Registration fees not collected** card → collect | — |
+| Member passbook | ✅ every account (savings, thrift, RD, FD, shares), periods, credits/debits, opening/closing, running balance, CSV export, `?account=` | — |
+| Deposits | ✅ KPIs, schemes, member capital, accounts list (tabs, search, branch, status, server-side paging), export CSV, **Open account** (SB / RD / FD; paid by cash, UPI, cheque, NEFT or from savings) | Blocked accounts show "Part blocked" without the loan number (liens come with Loans) |
+| Record payment | ✅ member search, deposits (SB / thrift / RD; from savings for thrift / RD) and withdrawals (SB, available balance), API rules shown on the form (cash cap, countersign, insufficient funds), receipt / voucher with RCPT / PAY numbers, `?member=&account=&type=` | EMI repayment (Loans module); daily cash limits (module 9) |
 | Edit member | ✅ only changed fields + reason, relation and state as selects, change history | — |
 | Deactivate member | ✅ checks from the API, settlement estimate from balances | Interest, payout, OTP, deactivating itself ("not available yet") |
 | Settings → My profile / Security / Notifications | ✅ profile save, change password, sign-in alerts, top-up OTP (super admin), signed-in devices with sign-out, notification choices (SMS column disabled) | Profile photo |
@@ -271,6 +276,9 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | FE-15 | Member profile | Buttons for `members.approve` (gap G2): "Verify KYC", "Record committee approval" (date + resolution no.), "Reject"; activity from `/activity` |
 | FE-16 | Deactivate member | Step 1 from `/deactivation-checks`; settlement and OTP show "not available yet" (SKIP-MEM-3) |
 | FE-17 | Staff layout | `SessionGate` keeps the page mounted (hidden) while `/auth/me` loads, and `useSession()` has no permissions until then, so Next.js "instant navigation" validation sees every page and no admin-only data is requested for the wrong person. Member profile tabs set `export const instant = false` (they render only after the member loads) |
+| FE-18 | Deposits | Overview `branches` fill the Branch filter (send `branchId`); tab counts from the overview (shown only while no other filter narrows the list); the list is server-side (`page`, `pageSize`); Export = `/deposits/accounts.csv` with the same filters |
+| FE-19 | Record payment | Modes are API codes (`cash`, `upi`, `cheque`, `neft`, `transfer` = from the member's own savings with `sourceAccountNo`); amounts in paise; send an `idempotencyKey` per attempt (a double click returns the same receipt); `INSUFFICIENT_FUNDS` → under Amount, `COUNTERSIGN_REQUIRED` → form message; the old mock daily-limit check is gone until module 9 |
+| FE-20 | Registration fees | Collect on the success screen or from the profile card (`feesReceiptNo` null); amounts from `/members/form-options` fees × shares; UPI / cheque / NEFT need a reference |
 | FE-11 | Security & login | "Sign-in alerts by SMS" → "by email"; "Confirm top-ups with OTP" saves with `PATCH /settings/limit-rules {requireOtp}`; devices from `/me/sessions` (per-device Sign out now really signs out that device, fixing the mock) |
 
 ## Tech decisions taken while building

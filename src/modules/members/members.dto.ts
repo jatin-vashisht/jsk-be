@@ -106,11 +106,11 @@ export class RejectMemberDto extends createZodDto(
 // ── List ─────────────────────────────────────────────────────────────────────────────────────
 export const listQuerySchema = z.object({
   q: z.string().trim().max(60).optional().describe('Name, member ID or mobile'),
-  status: z.enum(['all', ...MEMBER_STATUSES]).default('all').describe('"all" = active, pending approval and dormant'),
+  status: z.enum(['all', 'needs_action', ...MEMBER_STATUSES]).default('all').describe('"all" = active, pending approval and dormant; "needs_action" = pending approval or KYC pending / re-KYC due'),
   kyc: z.enum(KYC_STATUSES).optional(),
   membership: z.enum(MEMBERSHIP_TYPES).optional(),
   joined: z.enum(JOINED_FILTERS).default('any'),
-  loans: z.enum(['any', 'active', 'overdue']).default('any'),
+  loans: z.enum(['any', 'active', 'overdue', 'none']).default('any').describe('"none" = no active loan'),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().pipe(z.union([z.literal(10), z.literal(25), z.literal(50)])).default(10),
 });

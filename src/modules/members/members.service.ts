@@ -164,7 +164,10 @@ export class MembersService {
   // ── List, stats, export ────────────────────────────────────────────────────────────────────
   private listWhere(q: Omit<ListMembersQuery, 'page' | 'pageSize'>): SQL {
     const today = this.clock.today();
-    const conds: SQL[] = [q.status === 'all' ? sql`m.status in ('active', 'pending_approval', 'dormant')` : sql`m.status = ${q.status}`];
+    const current = sql`m.status in ('active', 'pending_approval', 'dormant')`;
+    const conds: SQL[] = [
+      q.status === 'all' ? current : q.status === 'needs_action' ? sql`${current} and (m.status = 'pending_approval' or m.kyc_status in ('pending', 'rekyc_due'))` : sql`m.status = ${q.status}`,
+    ];
     if (q.kyc) conds.push(sql`m.kyc_status = ${q.kyc}`);
     if (q.membership) conds.push(sql`m.membership_type = ${q.membership}`);
     const range = joinedRange(q.joined, today);
@@ -172,6 +175,7 @@ export class MembersService {
     if (range.before) conds.push(sql`m.joined_on < ${range.before}`);
     if (q.loans === 'active') conds.push(sql`coalesce(la.active, 0) > 0`);
     if (q.loans === 'overdue') conds.push(sql`coalesce(od.emis, 0) > 0`);
+    if (q.loans === 'none') conds.push(sql`coalesce(la.active, 0) = 0`);
     if (q.q) {
       const p = like(q.q);
       conds.push(sql`(m.full_name ilike ${p} or m.member_no ilike ${p} or m.mobile like ${p})`);

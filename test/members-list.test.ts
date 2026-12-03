@@ -83,6 +83,9 @@ describe('Members list', () => {
     expect(names((await list('?joined=over_1y')).body)).toEqual(['Sunita Devi', 'Ramesh Kumar Gupta', 'Naresh Bansal']);
     expect(names((await list('?loans=active')).body)).toEqual(['Ramesh Kumar Gupta']);
     expect(names((await list('?loans=overdue')).body)).toEqual(['Ramesh Kumar Gupta']);
+    expect(names((await list('?loans=none')).body)).toEqual(['Sanjay Kumar Sharma', 'Harpreet Kaur', 'Sunita Devi', 'Naresh Bansal']);
+    // The "Pending KYC / approval" card: the same people its count (stats.needsAction) is made of.
+    expect(names((await list('?status=needs_action')).body)).toEqual(['Sanjay Kumar Sharma', 'Harpreet Kaur']);
     expect(names((await list('?status=active&membership=ordinary&joined=over_1y')).body)).toEqual(['Ramesh Kumar Gupta']);
   });
 

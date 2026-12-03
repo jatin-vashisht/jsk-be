@@ -108,8 +108,8 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 
 ---
 
-### Frontend connection (jsk-fe, 2 Dec 2026, **uncommitted local changes, not pushed**)
-`jsk-fe` forwards `/api/v1/*` to this backend (`next.config.ts` rewrites, `API_URL` in `jsk-fe/.env.local`), same origin as production behind Caddy. Checked in a visible browser: **22/22 flows pass**.
+### Frontend connection (jsk-fe, 2–3 Dec 2026, **uncommitted local changes, not pushed**)
+`jsk-fe` forwards `/api/v1/*` to this backend (`next.config.ts` rewrites, `API_URL` in `jsk-fe/.env.local`), same origin as production behind Caddy. Checked in a visible browser: **22/22 flows** (2 Dec: login, dashboards, staff) + **22/22 flows** (3 Dec: members and settings) + an 8-flow re-check of the 2 Dec screens, no console errors.
 
 | Screen | Live from the API | Still demo data ("Preview" tag) |
 |---|---|---|
@@ -120,6 +120,14 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | Staff list | ✅ list, search/filters/tabs (server-side), stats, seats, export CSV, reset password, disable/enable | Limit columns show "—" |
 | Add staff | ✅ next ID, roles/defaults, branches, managers, create + temporary password dialog, save draft | Photo / ID uploads |
 | Staff profile | ✅ overview, permissions, login activity, today's transactions, reset/disable/enable | Limit history, top up |
+| Members list | ✅ list, search, every filter (server-side), stat cards (the "Pending KYC / approval" card = `status=needs_action`), paging, export CSV, export selected | Import, Send SMS, row ⋯ menu ("not available yet") |
+| Register member | ✅ form → `POST /members` with field errors from the API (e.g. duplicate Aadhaar), success screen with "Fees to collect" | Document uploads (optional for now), receipt (Cash module) |
+| Member profile | ✅ header + KPIs, accounts, loans, guarantees, personal, KYC & bank (masked), nominee, recent activity, **Waiting for staff action** (KYC check, committee approval/rejection) | Passbook entries (Deposits module; balances shown) |
+| Edit member | ✅ only changed fields + reason, relation and state as selects, change history | — |
+| Deactivate member | ✅ checks from the API, settlement estimate from balances | Interest, payout, OTP, deactivating itself ("not available yet") |
+| Settings → My profile / Security / Notifications | ✅ profile save, change password, sign-in alerts, top-up OTP (super admin), signed-in devices with sign-out, notification choices (SMS column disabled) | Profile photo |
+| Settings → Society settings | ✅ all sections incl. collection target, saved feedback with who/when | — |
+| Settings → Daily limit rules | ✅ load/save, role table with active staff counts | — |
 
 ## 3. Skipped for now (pick these up later)
 
@@ -135,9 +143,9 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-STAFF-4 | "Off today / On leave" duty status | No attendance or leave data in the PRD | Ask the society if needed |
 | SKIP-FE-1 | Edit staff screen (API `PATCH /staff/:staffNo` is ready; the frontend has no edit screen yet) | Not designed in Figma | Design + frontend |
 | SKIP-FE-2 | Re-opening a saved Add-staff draft (`?draft=`) in the frontend (save works) | Frontend work | Frontend |
-| SKIP-FE-3 | Settings screens (My profile, Security & login incl. the change-password dialog, Notifications, Society settings, Daily limit rules) still use the mock. The API is ready (module 5); see FE-7…FE-11 | Frontend work | Frontend |
+| ~~SKIP-FE-3~~ | ~~Settings screens still use the mock~~ | **Connected 3 Dec** (FE-7…FE-11 done in the uncommitted jsk-fe changes) | — |
 | SKIP-FE-4 | "Keep me signed in on this device" has no effect (sessions last up to 12 h) | Not in the plan's session rules yet | Decide with the society |
-| SKIP-FE-5 | `npm run lint` in jsk-fe crashes (`hermes-parser` files missing) and `tsc` reports a parse error inside `@types/node` 20.19 | Broken local `node_modules` (pre-existing); a clean `npm install` should fix it | Reinstall jsk-fe dependencies |
+| SKIP-FE-5 | `npm run lint` in jsk-fe crashes (`hermes-parser` files missing) and `tsc` stops at `node_modules/@types/node/process.d.ts`, which is **cut off half-way** (so it never reports errors in our code). Until a reinstall, the frontend is type-checked with a temporary tsconfig that points at jsk-be's intact `@types/node` (all 175 source files pass) | Broken local `node_modules` (pre-existing); a clean `npm install` should fix it | Reinstall jsk-fe dependencies |
 | SKIP-AUTH-5 | Member portal login (member ID + mobile + SMS OTP) | Portal scope (PRD §14 Q10) and SMS provider (D7) are open | Answers to Q10 and D7 |
 | SKIP-AUTH-6 | Step-up approval OTP bound to an action/record/amount | Built with the first approval flow (top-ups or loans) | Module 9 or 10 |
 | SKIP-AUTH-7 | CSRF double-submit token and request rate limiting | SameSite=Lax cookie, JSON-only API, CORS allow-list and password lockout cover the basics now | Before go-live |
@@ -236,6 +244,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | FE-14 | Members list | Filters → query params (`status`, `kyc`, `membership`, `joined`, `loans`, `q`), stat cards from `/members/stats`, Export from `/members/export.csv` |
 | FE-15 | Member profile | Buttons for `members.approve` (gap G2): "Verify KYC", "Record committee approval" (date + resolution no.), "Reject"; activity from `/activity` |
 | FE-16 | Deactivate member | Step 1 from `/deactivation-checks`; settlement and OTP show "not available yet" (SKIP-MEM-3) |
+| FE-17 | Staff layout | `SessionGate` keeps the page mounted (hidden) while `/auth/me` loads, and `useSession()` has no permissions until then, so Next.js "instant navigation" validation sees every page and no admin-only data is requested for the wrong person. Member profile tabs set `export const instant = false` (they render only after the member loads) |
 | FE-11 | Security & login | "Sign-in alerts by SMS" → "by email"; "Confirm top-ups with OTP" saves with `PATCH /settings/limit-rules {requireOtp}`; devices from `/me/sessions` (per-device Sign out now really signs out that device, fixing the mock) |
 
 ## Tech decisions taken while building

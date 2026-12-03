@@ -157,6 +157,8 @@ export class LoanStatsDto extends createZodDto(
     readyToIssue: z.object({ count: z.number().int(), paise: money }),
     overdue: z.object({ count: z.number().int(), paise: money, npa: z.number().int() }),
     health: z.object({ regular: z.number().int(), dueSoon: z.number().int(), overdue: z.number().int(), npa: z.number().int() }),
+    healthPaise: z.object({ regular: money, dueSoon: money, overdue: money, npa: money }).describe('outstanding principal in each health bucket'),
+    tabs: z.record(z.enum(LOAN_TABS), z.number().int()).describe('register tab counts (whole society, no filters)'),
   }),
 ) {}
 export class LoanDetailDto extends createZodDto(
@@ -271,6 +273,7 @@ export class LoanTransactionsDto extends createZodDto(
 const borrower = z.object({ memberNo: z.string(), fullName: z.string(), mobile: z.string() });
 export class RepaymentsDto extends createZodDto(
   z.object({
+    counts: z.object({ due: z.number().int(), overdue: z.number().int(), received: z.number().int() }).describe('tab counts with the same search'),
     tab: z.string(),
     month: z.string(),
     items: z.array(
@@ -311,6 +314,7 @@ export class GuarantorsDto extends createZodDto(
       }),
     ),
     total: z.number().int(),
+    counts: z.object({ all: z.number().int(), overdue: z.number().int(), not_notified: z.number().int(), block_pending: z.number().int() }).describe('tab counts with the same scheme and search'),
   }),
 ) {}
 export class GuarantorStatsDto extends createZodDto(

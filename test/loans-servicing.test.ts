@@ -103,6 +103,8 @@ describe('Loans: EMIs to closure', () => {
     const stats = (await call('get', '/loans/stats').expect(200)).body;
     expect(stats.overdue).toMatchObject({ count: 1, npa: 1 });
     expect(stats.health).toMatchObject({ npa: 1, regular: 0 });
+    expect(stats.healthPaise).toEqual({ regular: 0, dueSoon: 0, overdue: 0, npa: 1_97_094_00 });
+    expect(stats.tabs).toMatchObject({ active: 1, overdue: 1, all: 1 });
   });
 
   it('paying from savings; never more than everything owed; only active loans; the right permissions', async () => {
@@ -158,6 +160,7 @@ describe('Loans: EMIs to closure', () => {
     const received = (await call('get', '/repayments?tab=received').expect(200)).body;
     expect(received.items[0]).toMatchObject({ loanNo: LOAN, emiNo: 1, amountPaise: 9_415_00, status: 'received', receivedOn: '2026-12-05', receiptNo: expect.stringMatching(/^RCPT-/) });
     expect(received.totalPaise).toBe(9_415_00);
+    expect(received.counts).toEqual({ due: 0, overdue: 0, received: 1 });
     await at('2027-01-12T11:00:00+05:30');
     const overdue = (await call('get', '/repayments?tab=overdue').expect(200)).body;
     expect(overdue.items[0]).toMatchObject({ emiNo: 2, dueOn: '2027-01-05', status: 'overdue', daysOverdue: 7 });
@@ -171,9 +174,11 @@ describe('Loans: EMIs to closure', () => {
     expect(reg.items.map((g: { memberNo: string }) => g.memberNo)).toEqual(['JSV-M-1002', 'JSV-M-1003']);
     expect(reg.items[0]).toMatchObject({ fullName: 'Sunita Devi', guaranteesInUse: 1, maxGuarantees: 3, blockedPaise: 40_000_00, loans: [{ loanNo: LOAN, borrower: 'Ramesh Kumar Gupta' }], status: 'regular' });
     expect((await call('get', '/guarantors/stats').expect(200)).body).toMatchObject({ guarantors: 2, runningGuarantees: 2, fundsBlocked: { paise: 80_000_00, accounts: 2 }, toNotify: 0 });
+    expect(reg.counts).toEqual({ all: 2, overdue: 0, not_notified: 0, block_pending: 0 });
     await at('2027-01-10T11:00:00+05:30'); // 36 days overdue: NPA
     const late = (await call('get', '/guarantors?tab=not_notified').expect(200)).body;
     expect(late.items[0]).toMatchObject({ status: 'npa', daysOverdue: 36, notifiedOn: null });
+    expect(late.counts).toEqual({ all: 2, overdue: 2, not_notified: 2, block_pending: 0 });
     expect((await call('get', '/guarantors/stats').expect(200)).body.toNotify).toBe(2);
     const n = await call('post', '/guarantors/notify', {}).expect(200);
     expect(n.body).toEqual({ notified: 2, loans: 1 });

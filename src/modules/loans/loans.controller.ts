@@ -66,6 +66,18 @@ export class LoansController {
     return this.read.stats();
   }
 
+  @Get('export.csv')
+  @RequirePermissions('loans.view')
+  @ApiProduces('text/csv')
+  @ApiOperation({ summary: 'The filtered register as CSV, every row (loans-2026-11-12.csv)' })
+  @ApiOkResponse({ schema: { type: 'string' }, description: 'CSV file' })
+  async exportCsv(@Query() q: LoanListQueryDto, @Res({ passthrough: true }) res: Response) {
+    const { filename, csv } = await this.read.exportCsv(q);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return csv;
+  }
+
   @Get('form-options')
   @RequirePermissions('loans.view')
   @ApiOperation({ summary: 'New loan form: schemes (rate, maximum, tenures, guarantors), EMI days, fee, share and guarantor rules' })

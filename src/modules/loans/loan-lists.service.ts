@@ -30,6 +30,11 @@ export class LoanListsService {
 
   // ── Repayments ──────────────────────────────────────────────────────────────────────────────
   async repayments(tab: 'due' | 'overdue' | 'received', q?: string) {
+    const [main, ...others] = await Promise.all([this.repaymentRows(tab, q), ...(['due', 'overdue', 'received'] as const).filter((t) => t !== tab).map(async (t) => [t, (await this.repaymentRows(t, q)).items.length] as const)]);
+    return { ...main, counts: { [tab]: main.items.length, ...Object.fromEntries(others) } as Record<'due' | 'overdue' | 'received', number> };
+  }
+
+  private async repaymentRows(tab: 'due' | 'overdue' | 'received', q?: string) {
     const today = this.clock.today();
     const from = monthStart(today);
     const to = addMonths(from, 1);
@@ -70,7 +75,7 @@ export class LoanListsService {
   }
 
   async repaymentsCsv(tab: 'due' | 'overdue' | 'received', q?: string) {
-    const r = await this.repayments(tab, q);
+    const r = await this.repaymentRows(tab, q);
     const STATUS = { due: 'Due', part_paid: 'Part paid', overdue: 'Overdue', received: 'Received' } as const;
     return {
       filename: `repayments-${tab}-${r.month}.csv`,
@@ -132,13 +137,18 @@ export class LoanListsService {
         search: [gs[0].full_name, gs[0].member_no, ...gs.flatMap((g) => [g.loan_no, g.borrower])].join(' ').toLowerCase(),
       };
     });
-    // Tabs match any of the guarantor's loans, not just the worst one.
-    if (tab === 'overdue') items = items.filter((i) => i.loans.some((l) => l.status === 'overdue' || l.status === 'npa'));
-    if (tab === 'not_notified') items = items.filter((i) => i.toNotify);
-    if (tab === 'block_pending') items = items.filter((i) => i.loans.some((l) => l.status === 'block_pending'));
     if (scheme) items = items.filter((i) => i.schemes.includes(scheme));
     if (q) items = items.filter((i) => i.search.includes(q.toLowerCase()));
-    return { items: items.map(({ schemes: _s, search: _q, toNotify: _n, ...i }) => i), total: items.length };
+    // Tabs match any of the guarantor's loans, not just the worst one.
+    const inTab = {
+      all: () => true,
+      overdue: (i: (typeof items)[number]) => i.loans.some((l) => l.status === 'overdue' || l.status === 'npa'),
+      not_notified: (i: (typeof items)[number]) => i.toNotify,
+      block_pending: (i: (typeof items)[number]) => i.loans.some((l) => l.status === 'block_pending'),
+    };
+    const counts = { all: items.length, overdue: items.filter(inTab.overdue).length, not_notified: items.filter(inTab.not_notified).length, block_pending: items.filter(inTab.block_pending).length };
+    items = items.filter(inTab[tab]);
+    return { items: items.map(({ schemes: _s, search: _q, toNotify: _n, ...i }) => i), total: items.length, counts };
   }
 
   async guarantorStats() {

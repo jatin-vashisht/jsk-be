@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sql, type SQL } from 'drizzle-orm';
 import { Clock } from '../../common/clock';
+import { toCsv } from '../../common/csv';
 import { addDays, addMonths, formatDate, type IsoDate } from '../../common/dates';
 import { Errors } from '../../common/errors';
 import { DB, type Db } from '../../db/db.module';
@@ -9,7 +10,8 @@ import { schedule } from './emi';
 import { blockPerGuarantor, firstDueDate, loanHealth, type LoanHealth } from './loans-rules';
 import { LoansService } from './loans.service';
 
-export const LOAN_TABS = ['all', 'draft', 'block_pending', 'pending_approval', 'ready_to_issue', 'active', 'overdue', 'closed', 'rejected'] as const;
+/** `pending` = block pending + pending approval (the register's "Pending approval" tab). */
+export const LOAN_TABS = ['all', 'draft', 'pending', 'block_pending', 'pending_approval', 'ready_to_issue', 'active', 'overdue', 'closed', 'rejected'] as const;
 export type LoanListQuery = { tab: (typeof LOAN_TABS)[number]; scheme?: string; issued: 'any' | 'year' | '30d'; q?: string; page: number; pageSize: number };
 
 type Row = {
@@ -111,10 +113,10 @@ export class LoansReadService {
     };
   }
 
-  async list(q: LoanListQuery) {
-    const today = this.clock.today();
+  private where(q: Omit<LoanListQuery, 'page' | 'pageSize'>, today: IsoDate) {
     const conds: SQL[] = [sql`true`];
     if (q.tab === 'closed') conds.push(sql`l.status in ('closed', 'foreclosed', 'written_off')`);
+    else if (q.tab === 'pending') conds.push(sql`l.status in ('block_pending', 'pending_approval')`);
     else if (q.tab === 'overdue') conds.push(sql`l.status = 'active' and i.oldest_unpaid < ${today}`);
     else if (q.tab !== 'all') conds.push(sql`l.status = ${q.tab}`);
     if (q.scheme) conds.push(sql`s.code = ${q.scheme}`);
@@ -124,12 +126,31 @@ export class LoansReadService {
       const p = like(q.q);
       conds.push(sql`(l.loan_no ilike ${p} or m.full_name ilike ${p} or m.member_no ilike ${p} or m.mobile like ${p})`);
     }
-    const where = sql.join(conds, sql` and `);
+    return sql.join(conds, sql` and `);
+  }
+
+  async list(q: LoanListQuery) {
+    const today = this.clock.today();
+    const where = this.where(q, today);
     const [rows, [{ total }]] = await Promise.all([
       this.rows<Row>(sql`${this.select(today)} where ${where} order by l.applied_on desc, l.loan_no desc limit ${q.pageSize} offset ${(q.page - 1) * q.pageSize}`),
       this.rows<{ total: number }>(sql`select count(*)::int as total from (${this.select(today)} where ${where}) x`),
     ]);
     return { items: rows.map((r) => this.item(r, today)), page: q.page, pageSize: q.pageSize, total };
+  }
+
+  /** The filtered register as CSV (every row, not one page). */
+  async exportCsv(q: Omit<LoanListQuery, 'page' | 'pageSize'>) {
+    const today = this.clock.today();
+    const rows = await this.rows<Row>(sql`${this.select(today)} where ${this.where(q, today)} order by l.applied_on desc, l.loan_no desc`);
+    const r = (p: number) => p / 100;
+    return {
+      filename: `loans-${today}.csv`,
+      csv: toCsv([
+        ['Loan no.', 'Member ID', 'Borrower', 'Scheme', 'Amount (₹)', 'Rate %', 'Tenure (months)', 'EMI (₹)', 'Outstanding (₹)', 'Next due', 'Status'],
+        ...rows.map((row) => this.item(row, today)).map((i) => [i.loanNo, i.borrower.memberNo, i.borrower.fullName, i.scheme.name, r(i.amountPaise), i.rateBp / 100, i.tenureMonths, r(i.emiPaise), r(i.outstandingPaise), i.nextDue, i.statusLabel]),
+      ]),
+    };
   }
 
   /** Register KPIs and the portfolio-health bar. */
@@ -142,12 +163,21 @@ export class LoansReadService {
     const late = active.filter((i) => i.health!.status === 'overdue' || i.health!.status === 'npa');
     const sum = (xs: typeof items, k: 'amountPaise' | 'outstandingPaise') => xs.reduce((s, i) => s + i[k], 0);
     const count = (h: string) => active.filter((i) => i.health!.status === h).length;
+    const amount = (h: string) => sum(active.filter((i) => i.health!.status === h), 'outstandingPaise');
+    const [t] = await this.rows<Record<'all' | 'draft' | 'block_pending' | 'pending_approval' | 'ready_to_issue' | 'active' | 'closed' | 'rejected', number>>(sql`
+      select count(*)::int as "all", count(*) filter (where status = 'draft')::int as draft, count(*) filter (where status = 'block_pending')::int as block_pending,
+             count(*) filter (where status = 'pending_approval')::int as pending_approval, count(*) filter (where status = 'ready_to_issue')::int as ready_to_issue,
+             count(*) filter (where status = 'active')::int as active, count(*) filter (where status in ('closed', 'foreclosed', 'written_off'))::int as closed,
+             count(*) filter (where status = 'rejected')::int as rejected
+      from loans`);
     return {
       outstanding: { count: active.length, paise: sum(active, 'outstandingPaise') },
       pendingApproval: { count: of('pending_approval').length, paise: sum(of('pending_approval'), 'amountPaise') },
       readyToIssue: { count: of('ready_to_issue').length, paise: sum(of('ready_to_issue'), 'amountPaise') },
       overdue: { count: late.length, paise: late.reduce((s, i) => s + i.overduePaise, 0), npa: count('npa') },
       health: { regular: count('regular'), dueSoon: count('due_soon'), overdue: count('overdue'), npa: count('npa') },
+      healthPaise: { regular: amount('regular'), dueSoon: amount('due_soon'), overdue: amount('overdue'), npa: amount('npa') },
+      tabs: { ...t, pending: t.block_pending + t.pending_approval, overdue: late.length },
     };
   }
 

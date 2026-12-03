@@ -272,10 +272,18 @@ describe('Loans: application to issue', () => {
       statusLabel: 'Pending approval',
     });
     expect((await call('get', '/loans?tab=pending_approval').expect(200)).body.total).toBe(1);
+    expect((await call('get', '/loans?tab=pending').expect(200)).body.items.map((x: { status: string }) => x.status)).toEqual(['pending_approval']); // block pending + pending approval
     expect((await call('get', '/loans?tab=draft').expect(200)).body.items[0]).toMatchObject({ status: 'draft', statusLabel: 'Draft' });
     expect((await call('get', '/loans?q=asha').expect(200)).body.total).toBe(1);
     const stats = await call('get', '/loans/stats').expect(200);
     expect(stats.body).toMatchObject({ pendingApproval: { count: 1, paise: 2_00_000_00 }, readyToIssue: { count: 0, paise: 0 }, outstanding: { count: 0, paise: 0 } });
+    expect(stats.body.tabs).toEqual({ all: 2, draft: 1, pending: 1, block_pending: 0, pending_approval: 1, ready_to_issue: 0, active: 0, overdue: 0, closed: 0, rejected: 0 });
+    expect(stats.body.healthPaise).toEqual({ regular: 0, dueSoon: 0, overdue: 0, npa: 0 });
+    const csv = await call('get', '/loans/export.csv?tab=all&q=asha').expect(200);
+    expect(csv.headers['content-disposition']).toBe('attachment; filename="loans-2026-11-12.csv"');
+    const lines = csv.text.trim().split('\n');
+    expect(lines[0]).toBe('Loan no.,Member ID,Borrower,Scheme,Amount (₹),Rate %,Tenure (months),EMI (₹),Outstanding (₹),Next due,Status');
+    expect(lines.slice(1)).toEqual([expect.stringMatching(/^LN-2026-\d{4},JSV-M-1005,Asha Rani,Emergency,50000,12,12,\d+,0,,Draft$/)]);
 
     const d = await call('get', `/loans/${loan.loanNo}`).expect(200);
     expect(d.body).toMatchObject({

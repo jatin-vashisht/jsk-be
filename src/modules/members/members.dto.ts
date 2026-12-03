@@ -2,6 +2,7 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { AADHAAR, IFSC, MOBILE, PAN, PIN_CODE } from '../../common/patterns';
 import { isRealDate } from '../../common/dates';
+import { requireReference } from '../accounts/accounts.dto';
 import { INDIAN_STATES } from '../../common/states';
 import { JOINED_FILTERS } from './members-rules';
 import { KYC_METHODS, KYC_STATUSES, MEMBER_GENDERS, MEMBER_STATUSES, MEMBERSHIP_TYPES, NOMINEE_RELATIONS } from './members.schema';
@@ -103,6 +104,30 @@ export class RejectMemberDto extends createZodDto(
   z.object({ reason: z.string({ error: 'Give a reason (at least 5 characters) for the audit log.' }).trim().min(5, 'Give a reason (at least 5 characters) for the audit log.').max(300, 'Keep it under 300 characters') }),
 ) {}
 
+// ── Registration fees ─────────────────────────────────────────────────────────────────────────
+export const collectFeesSchema = z
+  .object({
+    mode: z.enum(['cash', 'upi', 'cheque', 'neft'], { error: 'Pick how the fees are paid' }),
+    reference: z.string().trim().max(60).optional(),
+  })
+  .superRefine((v, ctx) => requireReference(v, ctx));
+export class CollectFeesDto extends createZodDto(collectFeesSchema) {}
+export class FeesCollectedDto extends createZodDto(
+  z.object({
+    receiptNo: z.string(),
+    postedAt: z.string(),
+    businessDate: z.string(),
+    mode: z.string(),
+    reference: z.string().nullable(),
+    lines: z.array(z.object({ code: z.string(), label: z.string(), amountPaise: z.number().int() })),
+    totalPaise: z.number().int(),
+    accounts: z.array(z.string()).describe('The compulsory-deposit and share accounts opened'),
+    member: z.object({ memberNo: z.string(), fullName: z.string() }),
+    postedBy: z.object({ staffNo: z.string(), fullName: z.string() }),
+    branch: z.object({ name: z.string() }),
+  }),
+) {}
+
 // ── List ─────────────────────────────────────────────────────────────────────────────────────
 export const listQuerySchema = z.object({
   q: z.string().trim().max(60).optional().describe('Name, member ID or mobile'),
@@ -181,6 +206,7 @@ export const profileSchema = z.object({
   approval: z.object({ approvedOn: z.string(), resolutionNo: z.string().nullable(), approvedBy: brief }).nullable(),
   rejection: z.object({ rejectedOn: z.string(), reason: z.string().nullable() }).nullable(),
   deactivatedOn: z.string().nullable(),
+  feesReceiptNo: z.string().nullable().describe('Receipt of the registration fees, once collected'),
   bank: z.object({ bankName: z.string().nullable(), branchName: z.string().nullable(), ifsc: z.string(), accountMasked: z.string() }).nullable(),
   nominee: z.object({ name: z.string(), relation: z.string(), dateOfBirth: z.string().nullable(), mobile: z.string().nullable(), sharePct: z.number().int() }).nullable(),
   summary: z.object({

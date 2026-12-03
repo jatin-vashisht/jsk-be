@@ -1,5 +1,7 @@
-import { accounts, type AccountProduct } from '../../modules/accounts/accounts.schema';
-import { loanAllocations, transactions, type TxnMode, type TxnType } from '../../modules/cash/cash.schema';
+import { accountFdTerms, accountRdTerms, accounts, type AccountProduct } from '../../modules/accounts/accounts.schema';
+import { journalEntries, journalLines, loanAllocations, transactions, type TxnMode, type TxnType } from '../../modules/cash/cash.schema';
+import { journalLegs } from '../../modules/cash/ledger-rules';
+import { txnLabel } from '../../modules/cash/txn-labels';
 import { guarantorNotices, loanGuarantors, loanInstallments, loans, type LoanStatus } from '../../modules/loans/loans.schema';
 import { schedule } from '../../modules/loans/emi';
 import { memberBankAccounts, memberNominees, members, type MemberStatus } from '../../modules/members/members.schema';
@@ -169,9 +171,14 @@ export async function seedDemo(db: Db, ref: ReferenceIds, staffIds: Record<strin
 
   // ── Deposit accounts ───────────────────────────────────────────────────────────────────────
   const accountRows: (typeof accounts.$inferInsert)[] = [];
-  const addAccount = (m: M, product: AccountProduct, openedOn: IsoDate, rateBp: number, suffix = '') => {
+  const rdTerms: (typeof accountRdTerms.$inferInsert)[] = [];
+  const fdTerms: (typeof accountFdTerms.$inferInsert)[] = [];
+  const PREFIX: Record<AccountProduct, string> = { SB: 'SB', CD: 'CD', RD: 'RD', FD: 'FD', SHARE: 'SH' };
+  const SCHEME: Partial<Record<AccountProduct, string>> = { SB: ref.depositSchemes.SAVINGS, RD: ref.depositSchemes.RD, FD: ref.depositSchemes.FD_2Y };
+  const addAccount = (m: M, product: AccountProduct, openedOn: IsoDate, rateBp: number) => {
     const id = uuidv7();
-    accountRows.push({ id, accountNo: `${product}-${m.memberNo!.slice(-4)}${suffix}`, memberId: m.id, product, rateBp, openedOn, branchId: m.branchId!, balancePaise: 0 });
+    const suffix = product === 'RD' || product === 'FD' ? '-01' : '';
+    accountRows.push({ id, accountNo: `${PREFIX[product]}-${m.memberNo!.slice(6)}${suffix}`, memberId: m.id, product, schemeId: SCHEME[product] ?? null, rateBp, openedOn, branchId: m.branchId!, balancePaise: 0 });
     return id;
   };
   const balance: Record<string, number> = {};
@@ -224,13 +231,20 @@ export async function seedDemo(db: Db, ref: ReferenceIds, staffIds: Record<strin
       if (opened > joined) {
         const rd = addAccount(m, 'RD', opened, 700);
         const instalment = rupees(pick([1000, 1500, 2000]));
+        const tenure = 36;
+        rdTerms.push({ accountId: rd, instalmentPaise: instalment, tenureMonths: tenure, instalmentDay: Number(opened.slice(8, 10)), maturityDate: addMonths(opened, tenure) });
         for (let d = opened; d < today; d = addMonths(d, 1)) credit(rd, m, d, instalment, d < windowStart ? 'cash' : pick(['cash', 'auto_debit'] as const));
       }
     }
     // Fixed deposit for some.
     if (chance(0.15)) {
       const opened = addDays(today, -int(30, 700));
-      if (opened > joined) credit(addAccount(m, 'FD', opened, 750), m, opened, rupees(int(5, 40) * 5000), pick(['cheque', 'transfer'] as const));
+      if (opened > joined) {
+        const fd = addAccount(m, 'FD', opened, 750);
+        const principal = rupees(int(5, 40) * 5000);
+        credit(fd, m, opened, principal, pick(['cheque', 'transfer'] as const));
+        fdTerms.push({ accountId: fd, principalPaise: principal, termMonths: 24, maturityDate: addMonths(opened, 24), maturityInstruction: 'payout_sb' });
+      }
     }
   }
 
@@ -325,10 +339,37 @@ export async function seedDemo(db: Db, ref: ReferenceIds, staffIds: Record<strin
   for (const a of accountRows) a.balancePaise = balance[a.id!] ?? 0;
 
   await db.insert(accounts).values(accountRows);
+  if (rdTerms.length) await db.insert(accountRdTerms).values(rdTerms);
+  if (fdTerms.length) await db.insert(accountFdTerms).values(fdTerms);
   for (let i = 0; i < loanRows.length; i += 200) await db.insert(loans).values(loanRows.slice(i, i + 200));
   for (let i = 0; i < instRows.length; i += 500) await db.insert(loanInstallments).values(instRows.slice(i, i + 500));
   for (let i = 0; i < txns.length; i += 500) await db.insert(transactions).values(txns.slice(i, i + 500));
   for (let i = 0; i < allocRows.length; i += 500) await db.insert(loanAllocations).values(allocRows.slice(i, i + 500));
+  // Ledger: one balanced journal entry per transaction (same rules as the PostingService).
+  const productOf = new Map(accountRows.map((a) => [a.id!, a.product]));
+  const allocOf = new Map(allocRows.map((a) => [a.txnId, a]));
+  const entryRows: (typeof journalEntries.$inferInsert)[] = [];
+  const lineRows: (typeof journalLines.$inferInsert)[] = [];
+  for (const t of txns) {
+    const product = t.accountId ? productOf.get(t.accountId)! : null;
+    const alloc = allocOf.get(t.id!);
+    const legs = journalLegs({
+      type: t.type,
+      mode: t.mode,
+      amountPaise: t.amountPaise,
+      account: t.accountId ? { id: t.accountId, product: product! } : null,
+      loanId: t.loanId,
+      allocation: alloc ? { principalPaise: alloc.principalPaise!, interestPaise: alloc.interestPaise!, penalPaise: alloc.penalPaise ?? 0 } : null,
+    });
+    const entryId = uuidv7();
+    entryRows.push({ id: entryId, txnId: t.id!, businessDate: t.businessDate, narration: `${txnLabel({ type: t.type, product })} · ${t.mode}`, postedAt: t.postedAt });
+    for (const l of legs) lineRows.push({ entryId, glCode: l.gl, accountId: l.accountId ?? null, loanId: l.loanId ?? null, debitPaise: l.debitPaise, creditPaise: l.creditPaise });
+  }
+  // One transaction: every entry must balance when it commits (deferred trigger), even when its lines span chunks.
+  await db.transaction(async (tx) => {
+    for (let i = 0; i < entryRows.length; i += 1000) await tx.insert(journalEntries).values(entryRows.slice(i, i + 1000));
+    for (let i = 0; i < lineRows.length; i += 1000) await tx.insert(journalLines).values(lineRows.slice(i, i + 1000));
+  });
   if (guarantorRows.length) await db.insert(loanGuarantors).values(guarantorRows).onConflictDoNothing();
   if (noticeRows.length) await db.insert(guarantorNotices).values(noticeRows);
 

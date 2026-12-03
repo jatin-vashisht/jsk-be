@@ -6,6 +6,8 @@ import { CurrentAuth, RequirePermissions } from '../../common/auth/decorators';
 import { requestMeta } from '../../common/request-meta';
 import {
   ApproveMemberDto,
+  CollectFeesDto,
+  FeesCollectedDto,
   DeactivationChecksDto,
   ListMembersQueryDto,
   MemberActivityDto,
@@ -131,6 +133,14 @@ export class MembersController {
   @ApiOkResponse({ type: MemberProfileDto })
   reject(@Param('memberNo') memberNo: string, @Body() body: RejectMemberDto, @CurrentAuth() auth: AuthContext, @Req() req: Request) {
     return this.members.reject(memberNo, body.reason, auth, meta(req, auth));
+  }
+
+  @Post(':memberNo/fees')
+  @RequirePermissions('members.create')
+  @ApiOperation({ summary: 'Collect the registration fees on one receipt; opens the compulsory-deposit and share accounts (once per member)' })
+  @ApiCreatedResponse({ type: FeesCollectedDto })
+  collectFees(@Param('memberNo') memberNo: string, @Body() body: CollectFeesDto, @CurrentAuth() auth: AuthContext, @Req() req: Request) {
+    return this.members.collectFees(memberNo, body, auth, meta(req, auth));
   }
 
   @Get(':memberNo/deactivation-checks')

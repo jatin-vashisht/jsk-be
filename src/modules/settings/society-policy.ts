@@ -55,6 +55,12 @@ export class SocietyPolicy {
     return r ?? { admissionFeePaise: 100_00, shareValuePaise: 100_00, firstCompulsoryDepositPaise: 500_00, passbookFeePaise: 50_00 };
   }
 
+  /** Cash payouts above this are refused (Income Tax Act s. 269T); a Daily limit rule. */
+  async cashPayoutCapPaise(): Promise<number> {
+    const [r] = await this.db.select({ cap: limitRules.cashPayoutCapPaise }).from(limitRules).limit(1);
+    return r?.cap ?? 20_000_00;
+  }
+
   async topUpRequiresOtp(): Promise<boolean> {
     const [r] = await this.db.select({ requireOtp: limitRules.requireOtp }).from(limitRules).limit(1);
     return r?.requireOtp ?? true;

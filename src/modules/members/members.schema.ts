@@ -60,6 +60,7 @@ export const members = pgTable(
     rejectedOn: isoDate(),
     rejectionReason: text(),
     deactivatedOn: isoDate(),
+    feesReceiptNo: text(), // set when the registration fees were collected (opens the CD and share accounts)
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

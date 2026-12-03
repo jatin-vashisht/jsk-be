@@ -3,6 +3,8 @@ import { ALL_PERMISSIONS, ROLE_DEFAULTS, ROLES } from '../../modules/access/perm
 import { permissions, rolePermissions, roles } from '../../modules/access/access.schema';
 import { branches, depositSchemes, limitRules, loanSchemes, roleDefaultLimits, societySettings } from '../../modules/settings/settings.schema';
 import type { RoleCode } from '../../modules/access/permissions';
+import { GL_HEADS } from '../../modules/cash/ledger-rules';
+import { glHeads } from '../../modules/cash/cash.schema';
 import type { Db } from '../db.module';
 
 /**
@@ -49,7 +51,8 @@ export const SOCIETY_NAME = 'Jai Shri Vishnu Co-operative Thrift & Credit Societ
 
 export type BranchCode = (typeof BRANCHES)[number]['code'];
 export type SchemeCode = (typeof LOAN_SCHEMES)[number]['code'];
-export type ReferenceIds = { branches: Record<BranchCode, string>; schemes: Record<SchemeCode, string> };
+export type DepositSchemeCode = (typeof DEPOSIT_SCHEMES)[number]['code'];
+export type ReferenceIds = { branches: Record<BranchCode, string>; schemes: Record<SchemeCode, string>; depositSchemes: Record<DepositSchemeCode, string> };
 
 export async function seedReference(db: Db): Promise<ReferenceIds> {
   await db
@@ -81,11 +84,17 @@ export async function seedReference(db: Db): Promise<ReferenceIds> {
   // Settings rows keep their column defaults (PRD §5.33); re-seeding never overwrites the society's changes.
   await db.insert(societySettings).values({ id: 1, registeredName: SOCIETY_NAME, staffSeatLimit: 15 }).onConflictDoNothing();
   await db.insert(limitRules).values({ id: 1 }).onConflictDoNothing();
+  await db
+    .insert(glHeads)
+    .values(GL_HEADS.map((g, i) => ({ ...g, sortOrder: i })))
+    .onConflictDoNothing();
 
   const b = await db.select({ id: branches.id, code: branches.code }).from(branches).where(inArray(branches.code, BRANCHES.map((x) => x.code)));
   const s = await db.select({ id: loanSchemes.id, code: loanSchemes.code }).from(loanSchemes).where(inArray(loanSchemes.code, LOAN_SCHEMES.map((x) => x.code)));
+  const d = await db.select({ id: depositSchemes.id, code: depositSchemes.code }).from(depositSchemes).where(inArray(depositSchemes.code, DEPOSIT_SCHEMES.map((x) => x.code)));
   return {
     branches: Object.fromEntries(b.map((r) => [r.code, r.id])) as ReferenceIds['branches'],
     schemes: Object.fromEntries(s.map((r) => [r.code, r.id])) as ReferenceIds['schemes'],
+    depositSchemes: Object.fromEntries(d.map((r) => [r.code, r.id])) as ReferenceIds['depositSchemes'],
   };
 }

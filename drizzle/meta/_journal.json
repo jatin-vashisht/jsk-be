@@ -36,6 +36,13 @@
       "when": 1796275862778,
       "tag": "0004_members_module",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796283097513,
+      "tag": "0005_money_core",
+      "breakpoints": true
     }
   ]
 }

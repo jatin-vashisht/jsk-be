@@ -79,6 +79,8 @@ export function activityTitle(action: string, after: Record<string, unknown> | n
       return 'KYC documents verified in person';
     case 'member.approved':
       return `Membership approved (resolution ${String(after?.resolutionNo ?? '')})`;
+    case 'member.fees_collected':
+      return `Registration fees collected (receipt ${String(after?.receiptNo ?? '')})`;
     case 'member.rejected':
       return 'Application rejected';
     case 'member.updated': {

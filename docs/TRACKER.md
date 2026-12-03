@@ -21,8 +21,8 @@ Work goes module by module. A module is **done** only when everything in the "De
 | 4 | **Staff** (list, stats, export, add + drafts, profile, edit, disable/enable, reset password, login activity, day's transactions) + change password, temporary passwords, login hours | ✅ | 17 endpoints. Limit columns/tabs ⏭️ (Daily limits module), uploads ⏭️ (Files) |
 | 5 | **Settings** (my profile, security & signed-in devices, notification choices; society profile, rates, fees, member notifications, security policy, collection target; daily limit rules; branches) + new-device sign-in alerts | ✅ | 18 endpoints. Photo ⏭️ (Files), office networks ⏭️, rate history ⏭️ |
 | 6 | **Members & KYC** (register, list + stats + export, profile, edit with history, KYC check, committee approval/rejection, activity, deactivation checks) | ✅ | 13 endpoints. Fee collection ⏭️ (Cash), passbook ⏭️ (Deposits), deactivation itself ⏭️, uploads ⏭️ |
-| 7 | Deposit accounts (SB, CD, RD, FD, shares) | 🔜 | |
-| 8 | Cash: PostingService + receipts + double-entry ledger | ⬜ | |
+| 7 | Deposit accounts **+ the money core** (accounts can't hold money without postings): double-entry ledger + PostingService (deposit, withdrawal, fee, share; idempotent; balanced journal per transaction), receipts, open SB/RD/FD, collect registration fees (opens CD + share accounts), counter deposits/withdrawals, Deposits screen, passbook | ✅ | Countersign, reversals, EMIs, interest jobs, daily limits stay in their modules |
+| 8 | Cash: transactions register, receipt reprint, reversals, countersign of large withdrawals | 🔜 | PostingService itself is built in module 7 |
 | 9 | Daily work limits & top-ups | ⬜ | |
 | 10 | Loans (application → guarantors → approval → issue → EMIs → closure) | ⬜ | Several parts wait on answers (eligibility, tenures, approvers) |
 | 11 | Day book / day end | ⬜ | Strict vs calendar business date is an open question |
@@ -45,6 +45,20 @@ Work goes module by module. A module is **done** only when everything in the "De
 | 3 Dec 2026 | **Settings module**: society settings (one save = one transaction + one audit entry with only what changed), daily limit rules (checked against each other, feed Add staff), branches, "Your account" (/me), new-device sign-in emails, society inactivity timeout applied to every session at once, collection target on the dashboard, real client IP behind Caddy (`TRUST_PROXY_HOPS`). Checked live on the dev DB: 14/14 | **288 passing**, coverage 99.1% statements / 94.3% branches; every branch in the module's own files covered |
 
 | 3 Dec 2026 | **Members & KYC module**: registration (Aadhaar/PAN/bank encrypted, duplicates blocked by keyed hash, age 18+ by India date, fees listed from Society settings), list with every filter + stats + CSV, profile with accounts/loans/guarantees summaries, edit with reason and per-field history (bank numbers masked), KYC check and committee decision, activity, deactivation checks. Demo members now have full (masked) profiles. Checked live on the dev DB: 16/16 | **332 passing**, coverage 99.3% statements / 95.3% branches; every branch in the module's own files covered |
+
+| 3 Dec 2026 | **Deposits & money core (module 7)**: chart of accounts and double-entry ledger (every entry must balance — deferred DB trigger; journal is append-only), PostingService (locks the accounts, rules, TXN/RCPT/PAY numbering per financial year, balanced journal, balance caches, audit; idempotency keys), counter deposits/withdrawals, opening SB/RD/FD, registration fees on one receipt (opens CD + share accounts), Deposits screen and passbook from the ledger. Demo data now has a journal entry for every transaction (balances = ledger, debits = credits). Checked live on the dev DB (its older demo transactions backfilled into the ledger): 11/11 | **388 passing**; every branch in the module's own files covered |
+
+### Deposits & money API (module 7)
+| Endpoint | Screen part (PRD) | Permission |
+|---|---|---|
+| `POST /transactions` | Record payment (§5.25): deposit to SB/CD/RD or withdrawal from SB; cash, UPI, cheque, NEFT, or transfer from the member's own savings → receipt | `deposits.create` / `withdrawals.create`, + `cash.post` for cash |
+| `POST /accounts` | Open savings (optional opening deposit), RD (first instalment), FD (principal, term, maturity instruction) | `deposits.create` (+ `cash.post`) |
+| `GET /accounts/:accountNo` | Account details, RD/FD terms | `deposits.view` |
+| `GET /accounts/:accountNo/passbook?period=fy\|3m\|30d\|all&type=all\|credit\|debit` · `/passbook.csv` | Member passbook (§5.8): running balance, opening/closing, totals, CSV | `deposits.view` |
+| `GET /deposits/overview` · `GET /deposits/accounts?tab=&status=&branchId=&q=` | Deposits screen (§5.23): KPIs, schemes, member capital, accounts list | `deposits.view` |
+| `POST /members/:memberNo/fees` | Registration fees (§5.6 result screen): one receipt, opens CD + share accounts | `members.create` (+ `cash.post`) |
+
+Rules the PostingService enforces: account and membership open; money leaving an account ≤ balance − blocked; cash withdrawals ≤ the cash payout cap (₹20,000, a limit rule); withdrawals above the countersign threshold (₹50,000) are refused until countersign exists; non-cash needs a reference; one posting per idempotency key; two withdrawals at once can't overdraw (row locks).
 
 ### Members API (module 6)
 All under `/api/v1/members`. View: `members.view` (every role) · register: `members.create` (cashier, data entry, branch manager, super admin) · edit: `members.edit` (data entry, branch manager, super admin) · KYC check and committee decision: `members.approve` (branch manager, super admin).
@@ -167,11 +181,17 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-SET-5 | Notification preferences are stored; nothing is delivered from them yet | Notifications module | Module 12 |
 | SKIP-SET-6 | City name in "Where you're signed in" and in alerts (only browser · OS and IP) | Needs a GeoIP database file | Any time (MaxMind GeoLite2 is free) |
 | SKIP-SET-7 | Closing a branch only checks staff; members and accounts based there aren't checked yet | Those tables get their APIs later | Modules 6–7 |
-| SKIP-SET-8 | Cash-deposit cap as a setting (D6 says "configurable"); only the cash payout cap (₹20,000) is a setting now | Belongs with posting rules | Module 8 |
-| SKIP-MEM-1 | **Collecting the registration fees**: the receipt (RCPT-…), posting ₹ to the ledger and opening the compulsory-deposit and share accounts. Registration returns the fee lines with `feesCollected: false` | All money moves through the Cash module's PostingService; whether a savings account opens at registration is PRD §14 Q4 | Modules 7–8 + answer to Q4 |
+| SKIP-SET-8 | Cash-deposit cap as a setting (D6 says "configurable"); only the cash payout cap (₹20,000) is a setting now | Off by default (D6: cash deposits allowed) | Module 8 |
+| SKIP-DEP-1 | **Countersign of large withdrawals** (above ₹50,000 → pending until a manager approves with OTP). Refused with `COUNTERSIGN_REQUIRED` for now | Needs the approvals/OTP flow (SKIP-AUTH-6) | Module 8 |
+| SKIP-DEP-2 | Reversals (contra entry with reason + super admin OTP) | Needs approvals | Module 8 |
+| SKIP-DEP-3 | Interest posting (savings quarterly, RD/FD), RD auto-debit from savings, compulsory deposit auto-debit on the 10th, FD maturity (renew / pay out) | Scheduled jobs (BullMQ) | Module 12 |
+| SKIP-DEP-4 | Daily work limits when posting cash (used + amount ≤ limit, largest single entry) | Daily limits module | Module 9 |
+| SKIP-DEP-5 | Closing an account / closure requests; liens (guarantor blocks) as records — `blocked_paise` exists, the lien rows come with Loans | Deactivation settlement and loans | Modules 8, 10 |
+| SKIP-DEP-6 | Business date from the day book (postings use today's India date) | Day book | Module 11 (= SKIP-DASH-4) |
+| ~~SKIP-MEM-1~~ | ~~Collecting the registration fees~~ | **Done in module 7** (`POST /members/:memberNo/fees`). Whether a savings account also opens at registration is still PRD §14 Q4 (it can be opened any time with `POST /accounts`) | — |
 | SKIP-MEM-2 | Document uploads at registration (photo, signature, Aadhaar, PAN) and the signed closure request | Needs uploads | Module 13 |
 | SKIP-MEM-3 | Deactivation itself: settlement with interest, payout (NEFT/cash ≤ ₹20,000), closing accounts, super admin OTP. Only the checks exist | Needs deposits interest, posting and approval OTP | Modules 7–8 + SKIP-AUTH-6 |
-| SKIP-MEM-4 | Member passbook (per-account ledger with running balance, period/type filters, CSV) | Belongs to deposit accounts | Module 7 |
+| ~~SKIP-MEM-4~~ | ~~Member passbook~~ | **Done in module 7** (from the ledger) | — |
 | SKIP-MEM-5 | Re-KYC that changes name, date of birth, Aadhaar or PAN ("re-KYC due" can be cleared with a check; identity fields stay locked) | Not designed (gap G13) | Design |
 | SKIP-MEM-6 | Automatic "dormant" after 12 months without activity | Scheduled job | Module 12 |
 | SKIP-MEM-7 | Nominee date of birth, mobile and share %, marital status, alternate mobile (columns exist; nothing captures them) | Not on the forms (gap G17) | Frontend |
@@ -225,6 +245,12 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | A38 | PAN is shown masked (XXXXXX234K) to everyone, like Aadhaar; full numbers are never returned | Profile |
 | A39 | ⚖ The same Aadhaar or PAN can't be registered twice, even if the earlier membership was closed (re-joining needs a rule) | Register member |
 | A40 | Nominal members also buy at least 1 share (as the form does); at most 500 shares at registration | Register member |
+| A41 | Chart of accounts: Cash in hand, Bank, Loans to members, Member savings, Compulsory deposits, RD, FD, Share capital, Interest on loans, Penal interest, Fees, Interest on deposits. UPI, cheque and NEFT go through "Bank"; a transfer or auto-debit with a source account moves money between the member's own accounts | Ledger |
+| A42 | Receipt numbers: RCPT-2026-27-000123 for money in, PAY-2026-27-000045 for money out, restarting each financial year (1 April), society-wide (not per branch) ⚖ | Receipts |
+| A43 | Deposits at the counter go to savings, compulsory thrift or RD; FDs and shares get money only when opened / at registration. Withdrawals only from savings | Record payment |
+| A44 | One open savings account per member; accounts open only for **active** members (registration fees open the CD and share accounts while approval is pending) | Accounts |
+| A45 | RD instalment day = the opening day (the 28th at most); RD 12–60 months, FD 12–36 months; RD/FD rates come from the RD scheme and the single "Fixed deposit (2 years)" scheme (SKIP-SET-3) | Accounts |
+| A46 | Deposits screen "Total deposits" = savings + RD + FD; compulsory deposits and share capital are "member capital" | Deposits screen |
 
 ## Frontend changes needed (record for the frontend team)
 | ID | Screen | Change |
@@ -256,6 +282,8 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | UUID v7 generated in the app | Time-ordered IDs; Postgres 16 has no built-in v7 |
 | Audit log made append-only by a DB trigger | Even an app bug can't rewrite history |
 | Society rules read from the DB on each request (`SocietyPolicy`, no cache) | A settings change applies on the very next request; it's one primary-key lookup |
+| Ledger rules in one pure function (`journalLegs`) used by the PostingService and the demo seed | The demo data and real postings can never disagree about how money is booked |
+| Passbook and deposit figures read from the journal lines, not from the transactions table | A transfer touches two accounts; the ledger shows both sides |
 | Alert emails sent in the background (not awaited) | A slow or failing mail server must never block a sign-in or a save; moves to the BullMQ worker in module 12 |
 
 ---

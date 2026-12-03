@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { check, index, integer, pgTable, primaryKey, text, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, id, isoDate, oneOf, paise, tstz } from '../../db/columns';
 import { accounts } from '../accounts/accounts.schema';
 import { loans } from '../loans/loans.schema';
@@ -76,4 +76,69 @@ export const loanAllocations = pgTable(
     penalPaise: paise().notNull().default(0),
   },
   (t) => [index('loan_allocations_loan_idx').on(t.loanId), index('loan_allocations_txn_idx').on(t.txnId)],
+);
+
+// ── Ledger (backend plan §5 "Cash", §6.1) ────────────────────────────────────────────────────
+
+/** Chart of accounts (seeded from GL_HEADS in ledger-rules.ts). */
+export const glHeads = pgTable(
+  'gl_heads',
+  {
+    code: text().primaryKey(), // CASH, BANK, SB, CD, RD, FD, SHARE, LOANS, INT_INCOME…
+    name: text().notNull(),
+    type: text().$type<'asset' | 'liability' | 'equity' | 'income' | 'expense'>().notNull(),
+    sortOrder: integer().notNull().default(0),
+  },
+  (t) => [check('gl_heads_type_chk', oneOf(t.type, ['asset', 'liability', 'equity', 'income', 'expense']))],
+);
+
+/** One journal entry per transaction. Its lines must balance (deferred trigger, migration 0005). */
+export const journalEntries = pgTable(
+  'journal_entries',
+  {
+    id: id(),
+    txnId: uuid()
+      .notNull()
+      .unique()
+      .references(() => transactions.id),
+    businessDate: isoDate().notNull(),
+    narration: text().notNull(),
+    postedAt: tstz().notNull().defaultNow(),
+  },
+  (t) => [index('journal_entries_date_idx').on(t.businessDate)],
+);
+
+/** Debit or credit to one ledger head, optionally against a member account or loan (the sub-ledger). */
+export const journalLines = pgTable(
+  'journal_lines',
+  {
+    id: id(),
+    entryId: uuid()
+      .notNull()
+      .references(() => journalEntries.id),
+    glCode: text()
+      .notNull()
+      .references(() => glHeads.code),
+    accountId: uuid().references(() => accounts.id),
+    loanId: uuid().references(() => loans.id),
+    debitPaise: paise().notNull().default(0),
+    creditPaise: paise().notNull().default(0),
+  },
+  (t) => [
+    check('journal_lines_one_side_chk', sql`(${t.debitPaise} > 0 and ${t.creditPaise} = 0) or (${t.creditPaise} > 0 and ${t.debitPaise} = 0)`),
+    index('journal_lines_entry_idx').on(t.entryId),
+    index('journal_lines_account_idx').on(t.accountId),
+    index('journal_lines_gl_idx').on(t.glCode),
+  ],
+);
+
+/** Receipt counters per series (RCPT money in, PAY money out) and financial year. */
+export const receiptSequences = pgTable(
+  'receipt_sequences',
+  {
+    series: text().notNull(),
+    fiscalYear: text().notNull(),
+    nextValue: integer().notNull().default(1),
+  },
+  (t) => [primaryKey({ columns: [t.series, t.fiscalYear] })],
 );

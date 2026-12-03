@@ -55,6 +55,26 @@ describe('demo seed data', () => {
     expect(bad).toEqual([]);
   });
 
+  it('the ledger agrees: one entry per transaction, every account balance = its ledger, debits = credits', async () => {
+    const [r] = await q<{ txns: string; entries: string; debits: string; credits: string }>(sql`
+      select (select count(*) from transactions) as txns,
+             (select count(*) from journal_entries) as entries,
+             (select sum(debit_paise) from journal_lines) as debits,
+             (select sum(credit_paise) from journal_lines) as credits`);
+    expect(Number(r.entries)).toBe(Number(r.txns));
+    expect(Number(r.debits)).toBe(Number(r.credits));
+    const bad = await q(sql`
+      select a.account_no, a.balance_paise, coalesce(sum(l.credit_paise - l.debit_paise), 0) as ledger
+      from accounts a left join journal_lines l on l.account_id = a.id
+      group by a.id having a.balance_paise <> coalesce(sum(l.credit_paise - l.debit_paise), 0)`);
+    expect(bad).toEqual([]);
+    const [terms] = await q<{ rd: string; rd_terms: string; fd: string; fd_terms: string }>(sql`
+      select (select count(*) from accounts where product = 'RD') as rd, (select count(*) from account_rd_terms) as rd_terms,
+             (select count(*) from accounts where product = 'FD') as fd, (select count(*) from account_fd_terms) as fd_terms`);
+    expect(terms.rd_terms).toBe(terms.rd);
+    expect(terms.fd_terms).toBe(terms.fd);
+  });
+
   it('every paid instalment has exactly one EMI receipt with an allocation', async () => {
     const [r] = await q<{ paid: string; allocs: string; emis: string }>(sql`
       select (select count(*) from loan_installments where paid_paise = emi_paise) as paid,

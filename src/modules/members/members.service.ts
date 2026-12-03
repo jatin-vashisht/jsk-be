@@ -9,7 +9,10 @@ import { AppError, Errors, FieldErrors } from '../../common/errors';
 import { rupees } from '../../common/money';
 import { INDIAN_STATES } from '../../common/states';
 import { DB, type Db, type DbOrTx } from '../../db/db.module';
+import { AccountsService } from '../accounts/accounts.service';
 import { AuditService } from '../audit/audit.service';
+import { PostingService, type PostingMeta } from '../cash/posting.service';
+import { assertMayHandle, postingActor } from '../cash/receipt';
 import { branches } from '../settings/settings.schema';
 import { SocietyPolicy } from '../settings/society-policy';
 import { StaffService } from '../staff/staff.service';
@@ -45,6 +48,8 @@ export class MembersService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(SocietyPolicy) private readonly policy: SocietyPolicy,
     @Inject(StaffService) private readonly staff: StaffService,
+    @Inject(AccountsService) private readonly accountsService: AccountsService,
+    @Inject(PostingService) private readonly posting: PostingService,
   ) {}
 
   private actor(a: AuthContext) {
@@ -159,6 +164,55 @@ export class MembersService {
     });
     const fees = registrationFees(input.shares, await this.policy.registrationFees());
     return { member: await this.profile(memberNo), fees, feesCollected: false };
+  }
+
+  // ── Registration fees (PRD §5.6 result screen, §6.3) ──────────────────────────────────────
+  /**
+   * Collects the admission fee, shares, first compulsory deposit and passbook fee on one receipt,
+   * opening the compulsory-deposit and share accounts. Once per member.
+   */
+  async collectFees(memberNo: string, input: { mode: 'cash' | 'upi' | 'cheque' | 'neft'; reference?: string }, auth: AuthContext, meta: PostingMeta) {
+    assertMayHandle(input.mode, auth);
+    const m = await this.findByNo(memberNo);
+    MembersService.ensureOpen(m);
+    const already = () => new AppError(HttpStatus.CONFLICT, 'FEES_ALREADY_COLLECTED', `Registration fees were already collected (receipt ${m.feesReceiptNo}).`);
+    if (m.feesReceiptNo) throw already();
+    const fees = registrationFees(m.sharesApplied, await this.policy.registrationFees());
+    const actor = postingActor(auth);
+
+    const done = await this.db.transaction(async (tx) => {
+      const [locked] = await tx.select({ receipt: members.feesReceiptNo }).from(members).where(eq(members.id, m.id)).for('update');
+      if (locked.receipt) throw already();
+      const { cd, share } = await this.accountsService.membershipAccounts(tx, { id: m.id, memberNo: m.memberNo, branchId: m.branchId });
+      const receiptNo = await this.posting.nextReceiptNo(tx, 'RCPT');
+      let last: Awaited<ReturnType<PostingService['post']>> | null = null;
+      for (const line of fees.lines) {
+        const target = line.code === 'shares' ? { type: 'share' as const, accountId: share.id } : line.code === 'first_cd' ? { type: 'deposit' as const, accountId: cd.id } : { type: 'fee' as const, accountId: null };
+        last = await this.posting.post(
+          { ...target, mode: input.mode, amountPaise: line.amountPaise, memberId: m.id, reference: input.reference, receiptNo, narration: `${line.label} · ${m.memberNo}` },
+          actor,
+          meta,
+          tx,
+        );
+      }
+      await tx.update(members).set({ feesReceiptNo: receiptNo, updatedAt: this.clock.now() }).where(eq(members.id, m.id));
+      await this.audit.record(
+        { action: 'member.fees_collected', module: 'members', actor: this.actor(auth), record: { type: 'member', id: m.memberNo }, after: { receiptNo, totalPaise: fees.totalPaise, mode: input.mode }, request: meta },
+        tx,
+      );
+      return { receiptNo, accounts: [cd.accountNo, share.accountNo], postedAt: last!.postedAt, businessDate: last!.businessDate };
+    });
+    return {
+      ...done,
+      postedAt: done.postedAt.toISOString(),
+      mode: input.mode,
+      reference: input.reference || null,
+      lines: fees.lines,
+      totalPaise: fees.totalPaise,
+      member: { memberNo: m.memberNo, fullName: m.fullName },
+      postedBy: { staffNo: auth.staff.staffNo, fullName: auth.staff.fullName },
+      branch: { name: auth.staff.branchName },
+    };
   }
 
   // ── List, stats, export ────────────────────────────────────────────────────────────────────
@@ -387,6 +441,7 @@ export class MembersService {
       approval: m.approvedOn ? { approvedOn: m.approvedOn, resolutionNo: m.approvalResolutionNo, approvedBy: person(m.approvedByStaffId) } : null,
       rejection: m.rejectedOn ? { rejectedOn: m.rejectedOn, reason: m.rejectionReason } : null,
       deactivatedOn: m.deactivatedOn,
+      feesReceiptNo: m.feesReceiptNo,
       bank: bank ? { bankName: bank.bankName, branchName: bank.branchName, ifsc: bank.ifsc, accountMasked: maskAccount(bank.accountLast4)! } : null,
       nominee: nominee ? { name: nominee.name, relation: nominee.relation, dateOfBirth: nominee.dateOfBirth, mobile: nominee.mobile, sharePct: nominee.sharePct } : null,
       summary: {

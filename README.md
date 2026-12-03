@@ -97,7 +97,9 @@ src/
                    "Your account" /me (profile, security, signed-in devices, notification choices)
     settings/      society settings, daily limit rules, branches; SocietyPolicy (read side for other modules)
     members/       register, list, profile, edit + history, KYC check, committee decision, deactivation checks
-    accounts/ loans/ cash/   tables so far; their APIs come module by module
+    cash/          ledger (chart of accounts, journal), PostingService (the only way money moves), counter deposits/withdrawals
+    accounts/      open SB/RD/FD, account details, Deposits screen, passbook (from the ledger)
+    loans/         tables so far; the API comes with the Loans module
     health/
 drizzle/           SQL migrations
 test/              end-to-end tests + helpers (app, db reset, staff sign-in, data factories)

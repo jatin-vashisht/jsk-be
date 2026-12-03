@@ -96,6 +96,6 @@ export function fiscalYear(date: IsoDate): string {
 }
 /** Receipt numbers: money in RCPT-2026-27-000123, money out PAY-2026-27-000045, reversals REV-2026-27-000001 (per financial year). */
 /** Receipt numbers: money in RCPT-2026-27-000123, money out PAY-2026-27-000045 (per financial year). */
-export function receiptNo(series: 'RCPT' | 'PAY' | 'REV', fy: string, n: number): string {
+export function receiptNo(series: 'RCPT' | 'PAY' | 'REV' | 'DSB', fy: string, n: number): string {
   return `${series}-${fy}-${String(n).padStart(6, '0')}`;
 }

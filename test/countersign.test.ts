@@ -229,7 +229,7 @@ describe('Countersign of large withdrawals', () => {
 
   it('an action nobody registered is not approvable (service guard)', async () => {
     const auth = { staff: { id: manager.id, fullName: manager.fullName, email: manager.email }, permissions: new Set(['superadmin']) } as never;
-    await expect(t.app.get(ApprovalsService).challenge('loan.approve' as never, 'LN-1', auth)).rejects.toMatchObject({ status: 404 });
+    await expect(t.app.get(ApprovalsService).challenge('member.close' as never, 'JSV-M-1001', auth)).rejects.toMatchObject({ status: 404 });
   });
 
   it('the threshold comes from Society settings; at or below it the withdrawal posts at once', async () => {

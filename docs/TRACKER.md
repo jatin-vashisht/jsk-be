@@ -24,7 +24,7 @@ Work goes module by module. A module is **done** only when everything in the "De
 | 7 | Deposit accounts **+ the money core** (accounts can't hold money without postings): double-entry ledger + PostingService (deposit, withdrawal, fee, share; idempotent; balanced journal per transaction), receipts, open SB/RD/FD, collect registration fees (opens CD + share accounts), counter deposits/withdrawals, Deposits screen, passbook | ✅ | Countersign, reversals, EMIs, interest jobs, daily limits stay in their modules. **Connected to the frontend 3 Dec** |
 | 8 | **Cash**: transactions register (filters, KPIs, net, CSV), entry details with ledger lines, receipt reprint, countersign of large withdrawals (held → approve with code / decline), reversals (whole receipt, contra entries) + **step-up approval codes** bound to action, record, amount and person | ✅ | 12 endpoints. Notifications to approvers ⏭️ (module 12), EMI / loan / interest reversals ⏭️ |
 | 9 | **Daily work limits & top-ups**: each counted cash entry uses the poster's limit inside the posting (row-locked), largest single entry, enforcement switch; top-ups (one or many staff, approval code bound to the batch, daily maximum, branch managers when the rules allow), extra-limit requests (approve with any amount / decline), Daily Top-up screen data, history, your own limit, the cashier dashboard card | ✅ | 6 endpoints. Morning preparation job, warnings to the super admin, carry-forward and other reset times ⏭️ (module 12) |
-| 10 | Loans (application → guarantors → approval → issue → EMIs → closure) | 🔜 | Several parts wait on answers (eligibility, tenures, approvers) |
+| 10 | **Loans**: new loan (draft / submit, borrower and guarantor checks, eligibility), block guarantor funds (liens), approve with a code / reject, issue (savings, NEFT or cash; fee and shares deducted; DSB voucher), register + KPIs + details, EMIs (penal → interest → principal, part payments), closure and foreclosure (liens released), EMI reversal, loan transactions + statement, Repayments, Guarantors register + notices, Recovery list | ✅ | 25 endpoints. Documents ⏭️ (module 13), messages and the overdue job ⏭️ (module 12), recovery map location ⏭️ (open) |
 | 11 | Day book / day end | ⬜ | Strict vs calendar business date is an open question |
 | 12 | Notifications (in-app, email; SMS later) + BullMQ worker | ⬜ | |
 | 13 | Files (S3 uploads, local S3 stand-in) | ⬜ | |
@@ -51,6 +51,8 @@ Work goes module by module. A module is **done** only when everything in the "De
 | 3 Dec 2026 | **Module 7 connected to the frontend** (Deposits screen, Open account, Record payment, passbook, registration fees on the success screen and the profile). Backend additions it needed: the overview lists branches for the Branch filter; `GET /deposits/accounts.csv` (every matching account, not one page); accounts recorded before deposit schemes existed now count under their product's main scheme (they were missing from the schemes table and tab counts on the dev DB). Browser check: 30/30 new flows + 22/22 and 8/8 earlier flows | **391 passing**; the deposits files stay 100% covered (statements and branches) |
 
 | 3 Dec 2026 | **Cash (module 8)**: step-up approval codes (`/approvals/challenges`: the approver's own email, bound to the action, the record, the amount and the person; single-use, 5 tries, 3 resends), large withdrawals held for a countersign (amount held, no money moves, and every "available" figure — Deposits list, account details, member profile `heldPaise` — takes it off; a manager — never the person who entered it — countersigns with a code → PAY voucher dated that day; or declines with a reason), reversals by the super admin with a reason and a code (every entry on the receipt, mirror journal lines, original marked reversed, fees due again), transactions register + KPIs + CSV, entry details, receipt reprint (logged). Demo receipt numbers now carry the year (they repeated across years); the dev DB was renumbered (2,986). Checked live on the dev DB: 13/13 | **417 passing**; every branch in the new and changed cash / approvals files covered (the remaining uncovered lines in `guards.ts` and `otp.service.ts` predate this module) |
+
+| 3 Dec 2026 | **Loans (module 10)**: application with live borrower and guarantor checks (3.5× deposits, one running loan, KYC, at most 3 guarantees, 20% of the loan blocked per guarantor from free deposits), LN-2026-0001 numbers, drafts; liens as rows + `blocked_paise`; approval code (`loan.approve`) / reject with a reason (liens released); issue to savings / NEFT / cash (processing fee and 5 shares deducted, cash within the payout cap and the daily limit; DSB voucher series; the schedule fixed from the 5th / 10th / 15th of next month); register with tabs, KPIs and portfolio health; details with projected schedule, guarantors and activity; EMIs (penal 2% a month by the day, then interest, then principal, oldest first; part payments; never more than everything owed), closure and foreclosure (payoff quote: principal + due interest + interest to date + penal) releasing every lien; EMI reversal by the super admin puts the instalments and outstanding back; Repayments (due / overdue / received + CSV), Guarantors register (tabs, KPIs, Notify all), Recovery list | **468 passing** (one dashboard test timed out once under low memory and passes alone); branches in the loans files covered except defensive guards |
 
 | 3 Dec 2026 | **Daily work limits (module 9)**: limits per staff member per day (a new day = no limit until topped up), counted cash checked and used inside each posting (cash deposits, withdrawals, fees, EMIs, cash loan payouts, and transfers when switched on; UPI / cheque / NEFT never), the staff member's own excused kinds, largest single entry, a reversal gives that day's limit back, the super admin has no limit; top-ups with the batch-bound approval code, the ₹3,00,000 daily maximum and branch-manager rules; requests; Daily Top-up screen data; history; `/limits/me`; dashboard `workLimit` | **438 passing**; every branch in the limits files covered |
 
@@ -89,6 +91,24 @@ Work goes module by module. A module is **done** only when everything in the "De
 Posting now answers `409 LIMIT_NOT_TOPPED_UP`, `LIMIT_EXCEEDED` (details: limit, used, left) or `LIMIT_SINGLE_ENTRY` for counted cash over the limit.
 
 Rules the PostingService enforces: account and membership open; money leaving an account ≤ balance − blocked; cash withdrawals ≤ the cash payout cap (₹20,000, a limit rule); withdrawals above the countersign threshold (₹50,000) are refused until countersign exists; non-cash needs a reference; one posting per idempotency key; two withdrawals at once can't overdraw (row locks).
+
+### Loans API (module 10)
+| Endpoint | Screen part (PRD) | Permission |
+|---|---|---|
+| `GET /loans?tab=&scheme=&issued=any\|year\|30d&q=&page=&pageSize=` · `GET /loans/stats` | Loan register (§5.12): status label ("Overdue 15 days", "NPA · 36 days", "Closed 5 Dec 2026"), KPIs, portfolio health | `loans.view` |
+| `GET /loans/form-options` · `GET /loans/eligibility/:memberNo` · `GET /loans/guarantor-check/:memberNo?borrower=&amountPaise=&loanNo=` | New loan (§5.13): schemes, EMI days, fee and share rules; borrower card; guarantor card | `loans.view` |
+| `POST /loans {memberNo, schemeCode, purpose, amountPaise, tenureMonths, emiDay, guarantors[], submit}` · `PATCH /loans/:loanNo` | Save draft (only the borrower needed) / submit (everything checked → `block_pending`) | `loans.create` |
+| `GET /loans/:loanNo/block-options` · `POST /loans/:loanNo/blocks {blocks: [{memberNo, accountNo, amountPaise}]}` | Block funds (§5.14): each guarantor's 20% from the accounts chosen → `pending_approval` | `loans.view` · `loans.create` |
+| `POST /loans/:loanNo/approve {challengeId, otp}` · `POST /loans/:loanNo/reject {reason}` | Approve (code: `POST /approvals/challenges {action: 'loan.approve', recordId: loanNo}`) → `ready_to_issue` · reject (liens released) | `loans.approve` (branch manager, super admin) |
+| `POST /loans/:loanNo/issue {payout: savings\|neft\|cash, reference?}` | Issue loan (§5.16): DSB voucher, fee + shares deducted, schedule fixed → `active` | `loans.view` + `cash.post` |
+| `GET /loans/:loanNo` | Loan info (§5.15): terms, stage, guarantors and blocks, schedule (projected before issue), activity | `loans.view` |
+| `GET /loans/:loanNo/due` · `POST /loans/:loanNo/emis {amountPaise, mode, reference?, sourceAccountNo?, idempotencyKey?}` | Collect EMI (§5.18): what is due, then the receipt with the split and the instalments it paid | `loans.view` · `repayments.create` + `cash.post` |
+| `GET /loans/:loanNo/foreclosure` · `POST /loans/:loanNo/foreclose {mode, reference?, sourceAccountNo?}` | Foreclosure (§5.19): today's payoff, then close (status `foreclosed`) | `loans.view` · `repayments.create` + `cash.post` |
+| `GET /loans/:loanNo/transactions` · `GET /loans/:loanNo/statement.csv` | Loan transactions (§5.17): issue and each EMI with its split and balance after; statement | `loans.view` |
+| `GET /repayments?tab=due\|overdue\|received&q=` · `GET /repayments/export.csv` | Repayments (§5.21): this month's dues, everything overdue, this month's receipts | `repayments.view` |
+| `GET /guarantors?tab=all\|overdue\|not_notified\|block_pending&scheme=&q=` · `GET /guarantors/stats` · `POST /guarantors/notify` | Guarantors (§5.11): register, KPIs, Notify all | `loans.view` · notify: `loans.edit` |
+| `GET /recovery` | Recovery list (§5.22): running loans with an overdue EMI, oldest first, borrower and guarantor contacts | `repayments.view` |
+| `POST /transactions/:txnNo/reverse` (changed) | EMIs can now be reversed (the instalments and outstanding go back); disbursals can't yet | `superadmin` |
 
 ### Members API (module 6)
 All under `/api/v1/members`. View: `members.view` (every role) · register: `members.create` (cashier, data entry, branch manager, super admin) · edit: `members.edit` (data entry, branch manager, super admin) · KYC check and committee decision: `members.approve` (branch manager, super admin).
@@ -220,7 +240,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | ~~SKIP-DEP-1~~ | ~~Countersign of large withdrawals~~ | **Done in module 8** | — |
 | ~~SKIP-DEP-2~~ | ~~Reversals~~ | **Done in module 8** for deposits, withdrawals, fees and shares (SKIP-CASH-2 for the rest) | — |
 | SKIP-CASH-1 | Messages to approvers ("Large withdrawal needs your countersign: ₹75,000") and the SMS receipt to the member after each entry | Notifications | Module 12 |
-| SKIP-CASH-2 | Reversing EMIs, disbursals, interest and closure payouts (they change a loan schedule or come from jobs) → `REVERSAL_NOT_SUPPORTED` | Loans and interest jobs | Modules 10, 12 |
+| SKIP-CASH-2 | Reversing disbursals, interest and closure payouts → `REVERSAL_NOT_SUPPORTED`. (**EMIs: done in module 10**, except the payment that closed a loan — SKIP-LOAN-5) | Interest jobs; un-issuing a loan needs a rule | Module 12, SKIP-LOAN-5 |
 | SKIP-CASH-3 | Receipt as a PDF (`/receipt.pdf`) and "send receipt by SMS" | The browser prints the receipt page; PDFs come with Reports | Module 14 |
 | SKIP-CASH-4 | Cheque clearing (`pending_clearance`: a cheque deposit counted only after it clears) | Not in the PRD flows; cheques post at once like the mock | Ask the society |
 | SKIP-CASH-5 | Branch scope on the register (everyone sees every branch) | Branch scoping is open (backend plan §4.4 ⚖) | Decision on branch scope |
@@ -229,7 +249,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-LIM-3 | Demo data has no limits or top-ups (every cashier starts "not topped up" until the super admin tops up) | The demo's transactions would need matching usage per person per day | Only if wanted for demos |
 | SKIP-DEP-3 | Interest posting (savings quarterly, RD/FD), RD auto-debit from savings, compulsory deposit auto-debit on the 10th, FD maturity (renew / pay out) | Scheduled jobs (BullMQ) | Module 12 |
 | SKIP-DEP-4 | Daily work limits when posting cash (used + amount ≤ limit, largest single entry) | Daily limits module | Module 9 |
-| SKIP-DEP-5 | Closing an account / closure requests; liens (guarantor blocks) as records — `blocked_paise` exists, the lien rows come with Loans | Deactivation settlement and loans | Modules 8, 10 |
+| SKIP-DEP-5 | Closing an account / closure requests. (Liens as records: **done in module 10**, `account_liens`) | Deactivation settlement | Later |
 | SKIP-DEP-6 | Business date from the day book (postings use today's India date) | Day book | Module 11 (= SKIP-DASH-4) |
 | ~~SKIP-MEM-1~~ | ~~Collecting the registration fees~~ | **Done in module 7** (`POST /members/:memberNo/fees`). Whether a savings account also opens at registration is still PRD §14 Q4 (it can be opened any time with `POST /accounts`) | — |
 | SKIP-MEM-2 | Document uploads at registration (photo, signature, Aadhaar, PAN) and the signed closure request | Needs uploads | Module 13 |
@@ -240,6 +260,13 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-MEM-7 | Nominee date of birth, mobile and share %, marital status, alternate mobile (columns exist; nothing captures them) | Not on the forms (gap G17) | Frontend |
 | SKIP-MEM-8 | Members list bulk actions (Send SMS, Export selected), Import, row ⋯ menu | Not designed (gap G8) | Design |
 | SKIP-MEM-9 | Messages: "new member waiting for approval" to approvers, welcome SMS on approval | Notifications | Module 12 (+ DLT for SMS) |
+| SKIP-LOAN-1 | Documents on a loan application (income proof, guarantor consent, sanction letter) | Needs uploads | Module 13 |
+| SKIP-LOAN-2 | Messages: guarantors told when their funds are blocked and released, "loan waiting for approval" to approvers, EMI reminders and receipts by SMS. "Notify all" records a **letter** notice per guarantor (`guarantor_notices.channel = letter`) | Notifications, DLT | Module 12 |
+| SKIP-LOAN-3 | The morning job: automatic guarantor notices at 30 days overdue (society switch "Alert guarantors at 30 days overdue"), NPA as a stored status. Health, overdue days and penal are worked out **live** from the schedule on every read instead | Scheduled jobs | Module 12 |
+| SKIP-LOAN-4 | Demo loans have no lien rows, so the Guarantors register shows ₹0 blocked for them (new loans block normally) | Demo data predates liens | Only if wanted for demos |
+| SKIP-LOAN-5 | Reversing a disbursal (un-issuing a loan) and reversing the payment that **closed** a loan (refused with `LOAN_NOT_RUNNING`: the liens were already released) | Needs a rule for re-blocking guarantor funds and cancelling the schedule | Ask the society |
+| SKIP-LOAN-6 | Recovery list location (map pin): `location` is always null | PRD §5.22: how and when a location is recorded is open | Answer + design |
+| SKIP-LOAN-7 | Loan top-ups, restructuring, NPA write-off, moratorium | Not in the PRD flows | Ask the society |
 | SKIP-MEM-10 | Bank name from the IFSC (registration has no bank name field; it's optional) | Needs an IFSC lookup (free Razorpay IFSC API) | Any time |
 
 ---
@@ -302,6 +329,16 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | A52 | A staff member's limit "Counts against the limit" switches can only *excuse* kinds the society rule counts (they never add kinds); loan payouts follow the society rule only | Daily limits |
 | A53 | A largest-single-entry of ₹0 on a staff profile means "no separate cap" (the daily limit still applies); turning enforcement off also lifts the single-entry cap, but usage is still recorded | Daily limits |
 | A54 | Countersigned withdrawals use the limit of the person who entered them, on the day they are countersigned; reversing a counted entry gives that day's limit back to whoever entered it | Daily limits |
+| A56 | ⚖ A member may borrow up to **3.5 × their deposits** (savings + compulsory + RD + FD, not shares), capped by the scheme maximum; at least ₹5,000; whole rupees | New loan |
+| A57 | ⚖ One running loan per member (applied, waiting for funds or approval, ready to issue, or active); drafts don't count | New loan |
+| A58 | ⚖ The borrower must be **active with KYC verified**. A guarantor must be another active member with fewer than **3** running guarantees and enough **free** deposits (balance − blocked − held) for their block. The scheme says how many guarantors (Personal 2, Education 1, …) | New loan |
+| A59 | ⚖ Each guarantor blocks **20% of the loan** from their deposits; a block can be split across their accounts | Block funds |
+| A60 | Blocks are lien rows (`account_liens`) **and** the account's `blocked_paise` (what every "available" figure already subtracts); rejecting, closing or foreclosing a loan releases them all | Block funds, closure |
+| A61 | ⚖ Approval by `loans.approve` (branch manager, super admin) with their approval code; rejecting needs a reason (5+ characters) but no code | Approval |
+| A62 | ⚖ Issue needs `loans.view` + `cash.post`. Processing fee **1% (at least ₹250)** and **5 shares** bought from the loan; both come off the payout. Cash payouts stay within the ₹20,000 payout cap and use the daily limit; vouchers are `DSB-2026-27-000001` | Issue loan |
+| A63 | ⚖ EMI day is the 5th, 10th or 15th; the **first EMI is on that day of the next month** (a loan issued on 12 Nov pays first on 5 Dec, with a full month's interest); reducing-balance EMI from the scheme rate (`emi.ts`) | Schedule |
+| A64 | ⚖ A payment pays **penal, then interest, then principal, oldest instalment first**; penal is **2% a month by the day** on what is overdue, charged when collected (not accrued). No foreclosure charge (₹0: the PRD shows "none after 6 EMIs" but never the charge before that). A loan is **overdue** from the day after a due date and **NPA after 30 days**. Interest to date on a foreclosure is by the day (30-day month) since the last due date | EMIs, foreclosure |
+| A65 | Collecting EMIs and foreclosing need `repayments.create` + `cash.post` (cashiers, accountants, loan officers, recovery agents, branch managers, super admin); "Notify all" guarantors needs `loans.edit`; the Recovery list needs `repayments.view` | Permissions |
 | A55 | Branch managers (when allowed) top up staff of their own branch, never themselves, up to the "branch manager cap" in total per day; the daily maximum per person still applies | Daily limits |
 
 ## Frontend changes needed (record for the frontend team)
@@ -335,6 +372,12 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | FE-27 | Daily Top-up | Data from `/limits/today`; Copy yesterday's limits = fill the table with `yesterday.limitPaise − today.limitPaise` (source `copy_yesterday`); Confirm = `/approvals/challenges {action: 'limits.topup', recordId: batch}` → `/limits/topups`; request cards → Approve (top-up with `requestId`, amount editable) / Decline |
 | FE-28 | Record payment, Collect EMI | `LIMIT_*` errors → the "Over your daily limit" box with **Request more limit** (`POST /limits/requests`); show "Your daily limit: ₹x left" from `/limits/me` (cash only) |
 | FE-29 | Cashier dashboard, Staff list / profile | Work-limit card from `workLimit`; Staff list columns and the profile's Limit history from `/limits/today` and `/limits/staff/:no/history` |
+| FE-30 | New loan | Schemes, EMI days, fee and share rules from `/loans/form-options`; the borrower card from `/loans/eligibility/:memberNo` and each guarantor card from `/loans/guarantor-check/:memberNo`; Save draft = `submit: false`; field errors include `guarantors.0` style keys |
+| FE-31 | Block funds | Rows from `/loans/:no/block-options` (each guarantor's accounts with what is free); errors come back as `blocks.0.amountPaise`; totals must equal each guarantor's 20% |
+| FE-32 | Loan info / approval | Approve = `/approvals/challenges {action: 'loan.approve', recordId}` → `/approve`; Reject = reason only; stage, guarantors, projected schedule and activity from `/loans/:no` |
+| FE-33 | Issue loan | Payout codes `savings`, `neft`, `cash`; fee, shares and net from the loan's `quote`; `LIMIT_*` and cash-cap errors as on Record payment |
+| FE-34 | Collect EMI | Amounts from `/loans/:no/due` (`duePaise`, `maxPaise`); the receipt shows `allocation` and `instalments`; over `maxPaise` → "use foreclosure"; foreclosure quote from `/loans/:no/foreclosure` |
+| FE-35 | Repayments, Guarantors, Recovery | Tabs → query params; Export → `/repayments/export.csv`; "Notify all" → `POST /guarantors/notify` (letters for now); the recovery map has no locations yet (SKIP-LOAN-6) |
 | FE-11 | Security & login | "Sign-in alerts by SMS" → "by email"; "Confirm top-ups with OTP" saves with `PATCH /settings/limit-rules {requireOtp}`; devices from `/me/sessions` (per-device Sign out now really signs out that device, fixing the mock) |
 
 ## Tech decisions taken while building
@@ -350,6 +393,8 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | Passbook and deposit figures read from the journal lines, not from the transactions table | A transfer touches two accounts; the ledger shows both sides |
 | Alert emails sent in the background (not awaited) | A slow or failing mail server must never block a sign-in or a save; moves to the BullMQ worker in module 12 |
 | Approval codes are a small registry (`ApprovalsService.register(action, {permission, describe})`) | The module that owns the record decides who may approve it and what the code says; loans, top-ups and day end add their actions without touching the approvals code |
+| Loan health, overdue days and penal are computed from the schedule on each read (no stored "overdue"/"NPA" flag, no nightly job yet) | One source of truth; nothing to drift until the module 12 job exists |
+| Loan EMIs and disbursals go through `PostingService.postLoan` with explicit ledger legs; modules hook reversals with `posting.onReverse(type, hook)` | The PostingService stays the only way money moves, and the loans module puts its schedule back inside the same reversal transaction |
 | Held withdrawals have no journal entry until countersigned | The ledger only ever holds money that moved; "held" is the pending rows, subtracted from what is available |
 
 ---

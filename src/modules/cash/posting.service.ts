@@ -11,7 +11,7 @@ import { branches } from '../settings/settings.schema';
 import { staff } from '../staff/staff.schema';
 import { journalEntries, journalLines, transactions, type TxnMode, type TxnStatus } from './cash.schema';
 import { insufficientFunds, notPending, reversalProblem } from './correction-rules';
-import { fiscalYear, journalLegs, receiptNo as formatReceipt } from './ledger-rules';
+import { fiscalYear, journalLegs, receiptNo as formatReceipt, type Leg } from './ledger-rules';
 
 export type PostingActor = { staffId: string; branchId: string; name: string; role: string };
 export type PostingMeta = { ip?: string | null; userAgent?: string | null; sessionId?: string | null };
@@ -51,6 +51,24 @@ export type Posted = {
 };
 
 type LockedAccount = typeof accounts.$inferSelect;
+/** What another module must undo when one of its entries is reversed (EMIs: the instalments and the loan). */
+export type ReversalHook = (tx: DbOrTx, original: typeof transactions.$inferSelect) => Promise<void>;
+
+/** A loan posting (disbursal, EMI) with its journal lines worked out by the Loans module. */
+export type LoanPostRequest = {
+  type: 'disbursal' | 'emi';
+  mode: TxnMode;
+  amountPaise: number;
+  memberId: string;
+  loanId: string;
+  /** The member account shown on the transaction (savings credited at issue, or paying the EMI). */
+  accountId?: string | null;
+  legs: Leg[];
+  narration: string;
+  reference?: string | null;
+  remarks?: string | null;
+  idempotencyKey?: string | null;
+};
 type Txn = typeof transactions.$inferSelect;
 
 const closedMember = () => new AppError(HttpStatus.CONFLICT, 'MEMBER_CLOSED', 'This membership is closed; no new entries can be posted.');
@@ -64,6 +82,8 @@ const closedAccount = (a: LockedAccount) => new AppError(HttpStatus.CONFLICT, 'A
  */
 @Injectable()
 export class PostingService {
+  private readonly reversalHooks = new Map<string, ReversalHook>();
+
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(Clock) private readonly clock: Clock,
@@ -71,13 +91,18 @@ export class PostingService {
     @Inject(LimitUsage) private readonly limits: LimitUsage,
   ) {}
 
+  /** The Loans module registers what to undo when an EMI is reversed. */
+  onReverse(type: string, hook: ReversalHook) {
+    this.reversalHooks.set(type, hook);
+  }
+
   /** Posts inside `tx` when given (to group postings), otherwise in its own transaction. */
   async post(req: PostRequest, actor: PostingActor, meta: PostingMeta, tx?: DbOrTx): Promise<Posted> {
     return tx ? this.postIn(tx, req, actor, meta) : this.db.transaction((t) => this.postIn(t, req, actor, meta));
   }
 
   /** The next receipt number in a series for today's financial year (atomic counter). */
-  async nextReceiptNo(tx: DbOrTx, series: 'RCPT' | 'PAY' | 'REV'): Promise<string> {
+  async nextReceiptNo(tx: DbOrTx, series: 'RCPT' | 'PAY' | 'REV' | 'DSB'): Promise<string> {
     const fy = fiscalYear(this.clock.today());
     const { rows } = await tx.execute<{ n: number }>(sql`
       insert into receipt_sequences (series, fiscal_year, next_value) values (${series}, ${fy}, 2)
@@ -218,6 +243,69 @@ export class PostingService {
       tx,
     );
     return { txnId: txn.id, txnNo, receiptNo: receipt, status: txn.status, businessDate: today, postedAt: now, replayed: false, balances };
+  }
+
+  /**
+   * Loan money (module 10), inside the caller's transaction (the loan and its schedule change with
+   * it): the same locks, member and account checks, daily limit, numbering (DSB vouchers for
+   * disbursals), balanced journal, balances and audit as every other posting.
+   */
+  async postLoan(tx: DbOrTx, req: LoanPostRequest, actor: PostingActor, meta: PostingMeta): Promise<Posted> {
+    if (req.idempotencyKey) {
+      const [done] = await tx.select().from(transactions).where(eq(transactions.idempotencyKey, req.idempotencyKey)).limit(1);
+      if (done) return this.replay(tx, done);
+    }
+    const locked = await this.lockAccounts(tx, req.legs.map((l) => l.accountId).filter((x): x is string => !!x));
+    const [member] = await tx.select({ status: members.status }).from(members).where(eq(members.id, req.memberId)).limit(1);
+    if (member.status === 'deactivated' || member.status === 'rejected') throw closedMember();
+    const net = new Map<string, number>();
+    for (const l of req.legs) if (l.accountId) net.set(l.accountId, (net.get(l.accountId) ?? 0) + l.creditPaise - l.debitPaise);
+    for (const [id, d] of net) {
+      const a = locked.get(id)!;
+      if (a.status !== 'active') throw closedAccount(a);
+      if (d < 0) await this.assertAvailable(tx, a, -d);
+    }
+    const today = this.clock.today();
+    const now = this.clock.now();
+    await this.limits.consume(tx, { staffId: actor.staffId, type: req.type, mode: req.mode, amountPaise: req.amountPaise, businessDate: today });
+    const txnNo = await this.nextTxnNo(tx);
+    const receipt = await this.nextReceiptNo(tx, req.type === 'disbursal' ? 'DSB' : 'RCPT');
+    const [txn] = await tx
+      .insert(transactions)
+      .values({
+        txnNo,
+        receiptNo: receipt,
+        businessDate: today,
+        postedAt: now,
+        type: req.type,
+        mode: req.mode,
+        amountPaise: req.amountPaise,
+        direction: req.type === 'disbursal' ? 'out' : 'in',
+        memberId: req.memberId,
+        accountId: req.accountId ?? null,
+        loanId: req.loanId,
+        reference: req.reference || null,
+        remarks: req.remarks || null,
+        status: 'completed',
+        postedByStaffId: actor.staffId,
+        branchId: actor.branchId,
+        idempotencyKey: req.idempotencyKey ?? null,
+      })
+      .returning();
+    await this.writeEntry(tx, txn.id, today, req.narration, now, req.legs);
+    const balances = await this.applyLegs(tx, req.legs, locked, now);
+    await this.audit.record(
+      {
+        action: 'txn.posted',
+        module: 'cash',
+        actor: this.actorRef(actor),
+        record: { type: 'transaction', id: txnNo },
+        after: { type: req.type, mode: req.mode, amountPaise: req.amountPaise, receiptNo: receipt, loanId: req.loanId },
+        request: meta,
+      },
+      tx,
+    );
+    return { txnId: txn.id, txnNo, receiptNo: receipt, status: 'completed', businessDate: today, postedAt: now, replayed: false, balances };
   }
 
   /** The same idempotency key again: return what was posted the first time (balances as they are now). */
@@ -368,6 +456,7 @@ export class PostingService {
         await this.writeEntry(tx, rev.id, today, `Reversal of ${g.txnNo} · ${reason}`, now, mirror);
         mirrored.push(...mirror);
         await tx.update(transactions).set({ status: 'reversed', statusReason: reason }).where(eq(transactions.id, g.id));
+        await this.reversalHooks.get(g.type)?.(tx, g);
         // Cash that didn't really happen gives that day's limit back to whoever entered it.
         // (Reversible entries are deposits, withdrawals, fees and shares: always entered by a staff member.)
         await this.limits.release(tx, { staffId: g.postedByStaffId!, type: g.type, mode: g.mode, amountPaise: g.amountPaise, businessDate: g.businessDate });

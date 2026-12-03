@@ -152,7 +152,7 @@ describe('Reversals', () => {
     const [sb] = await t.db.select().from(accounts).where(eq(accounts.accountNo, 'SB-1001'));
     await t.db.insert(transactions).values({ txnNo: 'TXN-300001', businessDate: '2026-11-12', type: 'interest', mode: 'system', amountPaise: 100_00, direction: 'in', memberId: sb.memberId, accountId: sb.id, branchId: ref.branches.HO });
     const interest = await challenge('TXN-300001').expect(409);
-    expect(interest.body).toMatchObject({ code: 'REVERSAL_NOT_SUPPORTED', message: "Interest, EMI and loan entries can't be reversed here yet." });
+    expect(interest.body).toMatchObject({ code: 'REVERSAL_NOT_SUPPORTED', message: "Interest and loan disbursal entries can't be reversed here yet." });
     await challenge('TXN-999999').expect(404);
   });
 });

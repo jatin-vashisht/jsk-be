@@ -3,8 +3,8 @@ import { sql } from 'drizzle-orm';
 import { AppError } from '../../common/errors';
 import { rupees } from '../../common/money';
 
-/** Entry types a reversal can undo today. EMIs and disbursals also change a loan's schedule (Loans module); interest comes with the interest jobs. */
-export const REVERSIBLE_TYPES = ['deposit', 'withdrawal', 'fee', 'share'] as const;
+/** Entry types a reversal can undo today (EMIs: the Loans module undoes the instalments). Disbursals and interest: not yet. */
+export const REVERSIBLE_TYPES = ['deposit', 'withdrawal', 'fee', 'share', 'emi'] as const;
 
 type Entry = { txnNo: string; type: string; status: string };
 
@@ -22,7 +22,7 @@ export function reversalProblem(e: Entry): AppError | null {
   if (e.type === 'reversal') return new AppError(HttpStatus.CONFLICT, 'NOT_REVERSIBLE', "A reversal can't itself be reversed.");
   if (e.status === 'reversed') return new AppError(HttpStatus.CONFLICT, 'NOT_REVERSIBLE', `${e.txnNo} has already been reversed.`);
   if (e.status !== 'completed') return new AppError(HttpStatus.CONFLICT, 'NOT_REVERSIBLE', 'Only completed entries can be reversed.');
-  if (!(REVERSIBLE_TYPES as readonly string[]).includes(e.type)) return new AppError(HttpStatus.CONFLICT, 'REVERSAL_NOT_SUPPORTED', "Interest, EMI and loan entries can't be reversed here yet.");
+  if (!(REVERSIBLE_TYPES as readonly string[]).includes(e.type)) return new AppError(HttpStatus.CONFLICT, 'REVERSAL_NOT_SUPPORTED', "Interest and loan disbursal entries can't be reversed here yet.");
   return null;
 }
 

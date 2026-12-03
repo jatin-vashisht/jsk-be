@@ -4,7 +4,7 @@ import { AppError, Errors } from '../../common/errors';
 import { OtpService } from '../auth/otp.service';
 
 /** Actions that need the approver's own one-time code (backend plan §4.3). More arrive with loans, top-ups, day end. */
-export const APPROVAL_ACTIONS = ['txn.countersign', 'txn.reverse', 'limits.topup'] as const;
+export const APPROVAL_ACTIONS = ['txn.countersign', 'txn.reverse', 'limits.topup', 'loan.approve'] as const;
 export type ApprovalAction = (typeof APPROVAL_ACTIONS)[number];
 
 /** What the approver is approving, worked out by the module that owns the record. */

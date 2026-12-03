@@ -58,7 +58,7 @@ describe('Dashboard edge cases', () => {
         emisDue: { count: 0, collected: 0, pending: 0, items: [] },
         kycPending: 0,
         recentEntries: [],
-        workLimit: null,
+        workLimit: { limitPaise: 0, usedPaise: 0, leftPaise: 0, status: 'not_topped_up', warn: false, request: null },
       });
     });
   });

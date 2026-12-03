@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { workLimitSchema } from '../limits/limits.dto';
 
 // ── Query parameters ─────────────────────────────────────────────────────────────────────────
 export class FlowsQueryDto extends createZodDto(z.object({ range: z.enum(['6m', '1y']).default('6m').describe('6 or 12 complete months before the current month') })) {}
@@ -100,6 +101,6 @@ export const myCounterSchema = z.object({
   emisDue: z.object({ count: z.number().int(), collected: z.number().int(), pending: z.number().int(), items: z.array(emiDueItem) }),
   kycPending: z.number().int(),
   recentEntries: z.array(z.object({ at: z.string(), member: z.string().nullable(), typeLabel: z.string(), receiptNo: z.string().nullable(), signedAmountPaise: z.number().int() })),
-  workLimit: z.null().describe('Arrives with the Daily limits module (TRACKER: SKIP-DASH-1)'),
+  workLimit: workLimitSchema.nullable().describe("Today's work limit; null for the super admin (no limit)"),
 });
 export class DashboardMyCounterDto extends createZodDto(myCounterSchema) {}

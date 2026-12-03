@@ -9,6 +9,7 @@ import { limitRules } from '../src/modules/settings/settings.schema';
 import { staffPermissionOverrides } from '../src/modules/staff/staff.schema';
 import { createTestApp, type TestApp } from './helpers/app';
 import { resetDb } from './helpers/db';
+import { limitsNotEnforced } from './helpers/limits';
 import { factories } from './helpers/factories';
 import { createStaff, signIn, type TestStaff } from './helpers/staff';
 
@@ -35,6 +36,7 @@ describe('Posting money (deposits and withdrawals)', () => {
   beforeEach(async () => {
     t.clock.set('2026-11-12T12:00:00+05:30');
     ref = await resetDb(t.db);
+    await limitsNotEnforced(t.db);
     cashier = await createStaff(t.db, ref, { role: 'CASHIER', username: 'meena.k', branch: 'BADLI' });
     cookie = await signIn(t, 'meena.k');
     const f = factories(t.db, ref);

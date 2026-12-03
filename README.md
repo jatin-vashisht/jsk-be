@@ -101,6 +101,7 @@ src/
     cash/          ledger (chart of accounts, journal), PostingService (the only way money moves), counter deposits/withdrawals,
                    transactions register, receipt reprint, countersign of large withdrawals, reversals
     accounts/      open SB/RD/FD, account details, Deposits screen, passbook (from the ledger)
+    limits/        daily work limits: usage inside each posting, top-ups (approval code per batch), requests, history
     loans/         tables so far; the API comes with the Loans module
     health/
 drizzle/           SQL migrations

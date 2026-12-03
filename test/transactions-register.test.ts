@@ -4,6 +4,7 @@ import { auditLog } from '../src/modules/audit/audit.schema';
 import { transactions } from '../src/modules/cash/cash.schema';
 import { createTestApp, type TestApp } from './helpers/app';
 import { resetDb } from './helpers/db';
+import { limitsNotEnforced } from './helpers/limits';
 import { factories } from './helpers/factories';
 import { createStaff, signIn, type TestStaff } from './helpers/staff';
 
@@ -22,6 +23,7 @@ describe('Transactions register and receipts', () => {
   afterAll(() => t.close());
   beforeEach(async () => {
     ref = await resetDb(t.db);
+    await limitsNotEnforced(t.db);
     cashier = await createStaff(t.db, ref, { role: 'CASHIER', username: 'meena.k', branch: 'BADLI' });
     await factories(t.db, ref).member({ name: 'Ramesh Kumar Gupta' });
     await factories(t.db, ref).member({ name: 'Sunita Devi', no: 'JSV-M-1002', status: 'pending_approval', kyc: 'pending' });

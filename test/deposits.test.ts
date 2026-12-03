@@ -5,6 +5,7 @@ import { members } from '../src/modules/members/members.schema';
 import { branches } from '../src/modules/settings/settings.schema';
 import { createTestApp, type TestApp } from './helpers/app';
 import { resetDb } from './helpers/db';
+import { limitsNotEnforced } from './helpers/limits';
 import { factories } from './helpers/factories';
 import { createStaff, signIn, type TestStaff } from './helpers/staff';
 
@@ -25,6 +26,7 @@ describe('Deposits overview, accounts list and passbook', () => {
   beforeEach(async () => {
     t.clock.set('2026-11-12T11:00:00+05:30');
     ref = await resetDb(t.db);
+    await limitsNotEnforced(t.db);
     cashier = await createStaff(t.db, ref, { role: 'CASHIER', username: 'meena.k' });
     cookie = await signIn(t, 'meena.k');
     await factories(t.db, ref).member({ name: 'Ramesh Kumar Gupta' });

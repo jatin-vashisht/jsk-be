@@ -7,6 +7,7 @@ import { PostingService } from '../src/modules/cash/posting.service';
 import { members } from '../src/modules/members/members.schema';
 import { createTestApp, type TestApp } from './helpers/app';
 import { resetDb } from './helpers/db';
+import { limitsNotEnforced } from './helpers/limits';
 import { factories } from './helpers/factories';
 import { createStaff, signIn, type TestStaff } from './helpers/staff';
 
@@ -33,6 +34,7 @@ describe('Reversals', () => {
   beforeEach(async () => {
     t.clock.set('2026-11-12T12:00:00+05:30');
     ref = await resetDb(t.db);
+    await limitsNotEnforced(t.db);
     await createStaff(t.db, ref, { role: 'CASHIER', username: 'meena.k' });
     admin = await createStaff(t.db, ref, { role: 'SUPER_ADMIN', username: 'krishna.v' });
     cashierCookie = await signIn(t, 'meena.k');

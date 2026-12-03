@@ -5,6 +5,7 @@ import { AppError, Errors } from '../../common/errors';
 import { DB, type Db, type DbOrTx } from '../../db/db.module';
 import { accounts, type AccountProduct } from '../accounts/accounts.schema';
 import { AuditService } from '../audit/audit.service';
+import { LimitUsage } from '../limits/limit-usage';
 import { members } from '../members/members.schema';
 import { branches } from '../settings/settings.schema';
 import { staff } from '../staff/staff.schema';
@@ -67,6 +68,7 @@ export class PostingService {
     @Inject(DB) private readonly db: Db,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(LimitUsage) private readonly limits: LimitUsage,
   ) {}
 
   /** Posts inside `tx` when given (to group postings), otherwise in its own transaction. */
@@ -161,8 +163,10 @@ export class PostingService {
     const today = this.clock.today();
     const now = this.clock.now();
     const direction = req.type === 'withdrawal' ? 'out' : 'in';
-    const txnNo = await this.nextTxnNo(tx);
     const held = req.type === 'withdrawal' && !!req.hold;
+    // Cash uses the daily work limit when the money moves (a held withdrawal: when countersigned).
+    if (!held) await this.limits.consume(tx, { staffId: actor.staffId, type: req.type, mode: req.mode, amountPaise: req.amountPaise, businessDate: today });
+    const txnNo = await this.nextTxnNo(tx);
     const receipt = held ? null : (req.receiptNo ?? (await this.nextReceiptNo(tx, direction === 'in' ? 'RCPT' : 'PAY')));
 
     const [txn] = await tx
@@ -251,6 +255,8 @@ export class PostingService {
 
       const today = this.clock.today();
       const now = this.clock.now();
+      // The entry is the cashier's: it uses their limit, today.
+      await this.limits.consume(tx, { staffId: t.postedByStaffId!, type: 'withdrawal', mode: t.mode, amountPaise: t.amountPaise, businessDate: today });
       const receipt = await this.nextReceiptNo(tx, 'PAY');
       const legs = journalLegs({ type: 'withdrawal', mode: t.mode, amountPaise: t.amountPaise, account: { id: account.id, product: account.product } });
       await this.writeEntry(tx, t.id, today, narration, now, legs);
@@ -362,6 +368,9 @@ export class PostingService {
         await this.writeEntry(tx, rev.id, today, `Reversal of ${g.txnNo} · ${reason}`, now, mirror);
         mirrored.push(...mirror);
         await tx.update(transactions).set({ status: 'reversed', statusReason: reason }).where(eq(transactions.id, g.id));
+        // Cash that didn't really happen gives that day's limit back to whoever entered it.
+        // (Reversible entries are deposits, withdrawals, fees and shares: always entered by a staff member.)
+        await this.limits.release(tx, { staffId: g.postedByStaffId!, type: g.type, mode: g.mode, amountPaise: g.amountPaise, businessDate: g.businessDate });
         reversed.push({ txnNo: g.txnNo, reversalTxnNo: no, amountPaise: g.amountPaise, accountNo: g.accountId ? locked.get(g.accountId)!.accountNo : null });
       }
       const balances = await this.applyLegs(tx, mirrored, locked, now);

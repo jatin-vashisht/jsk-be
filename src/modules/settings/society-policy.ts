@@ -1,7 +1,20 @@
 import { Global, Inject, Injectable, Module } from '@nestjs/common';
 import { ENV, type Env } from '../../config/env';
 import { DB, type Db } from '../../db/db.module';
-import { limitRules, societySettings } from './settings.schema';
+import { DEFAULT_LIMIT_COUNTS, limitRules, societySettings } from './settings.schema';
+
+/** Settings → Daily limit rules as seeded (used if the row is ever missing). */
+const LIMIT_RULE_DEFAULTS = {
+  enforce: true,
+  resetAt: '23:59' as const,
+  maxTopUpPaise: 300_000_00,
+  counts: DEFAULT_LIMIT_COUNTS,
+  topUpBy: 'superadmin' as const,
+  bmTopUpCapPaise: 100_000_00,
+  requireOtp: true,
+  allowRequests: true,
+  warnAtPercent: 90,
+};
 
 /**
  * Read-only view of the society's rules for other modules (sign-in idle timeout, withdrawal
@@ -59,6 +72,23 @@ export class SocietyPolicy {
   async cashPayoutCapPaise(): Promise<number> {
     const [r] = await this.db.select({ cap: limitRules.cashPayoutCapPaise }).from(limitRules).limit(1);
     return r?.cap ?? 20_000_00;
+  }
+
+  /** Settings → Daily limit rules, as the Daily limits module applies them (defaults if the row is missing). */
+  async limitRules() {
+    const [row] = await this.db.select().from(limitRules).limit(1);
+    const r = row ?? LIMIT_RULE_DEFAULTS;
+    return {
+      enforce: r.enforce,
+      resetAt: r.resetAt,
+      maxTopUpPaise: r.maxTopUpPaise,
+      counts: r.counts,
+      topUpBy: r.topUpBy,
+      bmTopUpCapPaise: r.bmTopUpCapPaise,
+      requireOtp: r.requireOtp,
+      allowRequests: r.allowRequests,
+      warnAtPercent: r.warnAtPercent,
+    };
   }
 
   async topUpRequiresOtp(): Promise<boolean> {

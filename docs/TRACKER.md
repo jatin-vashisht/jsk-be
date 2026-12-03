@@ -23,8 +23,8 @@ Work goes module by module. A module is **done** only when everything in the "De
 | 6 | **Members & KYC** (register, list + stats + export, profile, edit with history, KYC check, committee approval/rejection, activity, deactivation checks) | ✅ | 13 endpoints. Fee collection ⏭️ (Cash), passbook ⏭️ (Deposits), deactivation itself ⏭️, uploads ⏭️ |
 | 7 | Deposit accounts **+ the money core** (accounts can't hold money without postings): double-entry ledger + PostingService (deposit, withdrawal, fee, share; idempotent; balanced journal per transaction), receipts, open SB/RD/FD, collect registration fees (opens CD + share accounts), counter deposits/withdrawals, Deposits screen, passbook | ✅ | Countersign, reversals, EMIs, interest jobs, daily limits stay in their modules. **Connected to the frontend 3 Dec** |
 | 8 | **Cash**: transactions register (filters, KPIs, net, CSV), entry details with ledger lines, receipt reprint, countersign of large withdrawals (held → approve with code / decline), reversals (whole receipt, contra entries) + **step-up approval codes** bound to action, record, amount and person | ✅ | 12 endpoints. Notifications to approvers ⏭️ (module 12), EMI / loan / interest reversals ⏭️ |
-| 9 | Daily work limits & top-ups | 🔜 | |
-| 10 | Loans (application → guarantors → approval → issue → EMIs → closure) | ⬜ | Several parts wait on answers (eligibility, tenures, approvers) |
+| 9 | **Daily work limits & top-ups**: each counted cash entry uses the poster's limit inside the posting (row-locked), largest single entry, enforcement switch; top-ups (one or many staff, approval code bound to the batch, daily maximum, branch managers when the rules allow), extra-limit requests (approve with any amount / decline), Daily Top-up screen data, history, your own limit, the cashier dashboard card | ✅ | 6 endpoints. Morning preparation job, warnings to the super admin, carry-forward and other reset times ⏭️ (module 12) |
+| 10 | Loans (application → guarantors → approval → issue → EMIs → closure) | 🔜 | Several parts wait on answers (eligibility, tenures, approvers) |
 | 11 | Day book / day end | ⬜ | Strict vs calendar business date is an open question |
 | 12 | Notifications (in-app, email; SMS later) + BullMQ worker | ⬜ | |
 | 13 | Files (S3 uploads, local S3 stand-in) | ⬜ | |
@@ -52,6 +52,8 @@ Work goes module by module. A module is **done** only when everything in the "De
 
 | 3 Dec 2026 | **Cash (module 8)**: step-up approval codes (`/approvals/challenges`: the approver's own email, bound to the action, the record, the amount and the person; single-use, 5 tries, 3 resends), large withdrawals held for a countersign (amount held, no money moves, and every "available" figure — Deposits list, account details, member profile `heldPaise` — takes it off; a manager — never the person who entered it — countersigns with a code → PAY voucher dated that day; or declines with a reason), reversals by the super admin with a reason and a code (every entry on the receipt, mirror journal lines, original marked reversed, fees due again), transactions register + KPIs + CSV, entry details, receipt reprint (logged). Demo receipt numbers now carry the year (they repeated across years); the dev DB was renumbered (2,986). Checked live on the dev DB: 13/13 | **417 passing**; every branch in the new and changed cash / approvals files covered (the remaining uncovered lines in `guards.ts` and `otp.service.ts` predate this module) |
 
+| 3 Dec 2026 | **Daily work limits (module 9)**: limits per staff member per day (a new day = no limit until topped up), counted cash checked and used inside each posting (cash deposits, withdrawals, fees, EMIs, cash loan payouts, and transfers when switched on; UPI / cheque / NEFT never), the staff member's own excused kinds, largest single entry, a reversal gives that day's limit back, the super admin has no limit; top-ups with the batch-bound approval code, the ₹3,00,000 daily maximum and branch-manager rules; requests; Daily Top-up screen data; history; `/limits/me`; dashboard `workLimit` | **438 passing**; every branch in the limits files covered |
+
 ### Deposits & money API (module 7)
 | Endpoint | Screen part (PRD) | Permission |
 |---|---|---|
@@ -73,6 +75,18 @@ Work goes module by module. A module is **done** only when everything in the "De
 | `POST /approvals/challenges {action, recordId}` · `POST /approvals/challenges/:id/resend` | OTP dialog (§4.3): code to the approver's own email naming the action and amount | the action's permission |
 | `POST /transactions/:txnNo/countersign {challengeId, otp}` · `POST /transactions/:txnNo/decline {reason}` | Countersign screen (§13 gap): pay out or decline a held withdrawal | `withdrawals.approve` (branch manager, super admin); not your own entry |
 | `POST /transactions/:txnNo/reverse {reason, challengeId, otp}` | Reverse an entry (§5.20): contra entries for the whole receipt, REV number | `superadmin` |
+
+### Daily limits API (module 9)
+| Endpoint | Screen part (PRD) | Permission |
+|---|---|---|
+| `GET /limits/today` | Daily Top-up (§5.32): KPIs, every cash staff member (yesterday's and today's limit, used, left, status), pending requests, today's log | `limits.topup` (super admin); branch managers for their branch when "Who can top up" allows |
+| `POST /limits/topups {items: [{staffNo, amountPaise}], reason, source?, requestId?, challengeId, otp}` | Bulk table, single top-up dialog, approving a request. Code: `POST /approvals/challenges {action: 'limits.topup', recordId: 'STF-004=5000000;STF-009=2500000'}` | same |
+| `POST /limits/requests {amountPaise, message}` · `POST /limits/requests/:id/decline {note?}` | "Request more limit" (§5.18, §5.25) · Decline | the staff member · whoever tops up |
+| `GET /limits/me` | Your limit today (Record payment, cashier dashboard, request dialog) | anyone |
+| `GET /limits/staff/:staffNo/history?days=7` | Staff profile → Limit history | yourself, or whoever tops up |
+| `GET /dashboard/my-counter` (changed) | `workLimit` is filled in (SKIP-DASH-1 done) | as before |
+
+Posting now answers `409 LIMIT_NOT_TOPPED_UP`, `LIMIT_EXCEEDED` (details: limit, used, left) or `LIMIT_SINGLE_ENTRY` for counted cash over the limit.
 
 Rules the PostingService enforces: account and membership open; money leaving an account ≤ balance − blocked; cash withdrawals ≤ the cash payout cap (₹20,000, a limit rule); withdrawals above the countersign threshold (₹50,000) are refused until countersign exists; non-cash needs a reference; one posting per idempotency key; two withdrawals at once can't overdraw (row locks).
 
@@ -171,7 +185,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-AUTH-2 | Office-network-only login. (Login hours: done in module 4; society inactivity timeout: done in module 5.) The flag is stored per staff member but not enforced: neither Add staff nor Settings has a place to enter the office's IP addresses | No design for office networks | A design for it, or drop the option |
 | ~~SKIP-AUTH-3~~ | ~~New-device sign-in alerts and the "Where you're signed in" list~~ | **Done in module 5** (city name: SKIP-SET-6) | — |
 | ~~SKIP-AUTH-4~~ | ~~Change password, forced change at first login, admin password reset~~ | **Done in module 4** | — |
-| SKIP-STAFF-1 | Staff list limit columns (today's limit, used, remaining, status "Limit exhausted / Not topped up / Can't post cash"), the On duty / Limit exhausted / Not topped up / Off today tabs, KPI "Today's limit allotted / used", profile "Limit history" tab and "Top-ups given today" / "This month" KPIs | All come from daily limits and top-ups | Module 9 |
+| SKIP-STAFF-1 | (Data now in `GET /limits/today` and `/limits/staff/:no/history` — the frontend merges it into the Staff list / profile.) Staff list limit columns (today's limit, used, remaining, status "Limit exhausted / Not topped up / Can't post cash"), the On duty / Limit exhausted / Not topped up / Off today tabs, KPI "Today's limit allotted / used", profile "Limit history" tab and "Top-ups given today" / "This month" KPIs | All come from daily limits and top-ups | Module 9 |
 | SKIP-STAFF-2 | Staff photo (webcam/upload) and Aadhaar/PAN copy uploads on Add staff | Needs S3 uploads | Module 13 |
 | SKIP-STAFF-3 | "Approvals pending" KPI on the staff profile | Needs the approvals flows | Modules 9/10 |
 | SKIP-STAFF-4 | "Off today / On leave" duty status | No attendance or leave data in the PRD | Ask the society if needed |
@@ -184,7 +198,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | ~~SKIP-AUTH-6~~ | ~~Step-up approval OTP bound to an action/record/amount~~ | **Done in module 8** (`ApprovalsService`; loans, top-ups, deactivation and day end register their own actions) | — |
 | SKIP-AUTH-7 | CSRF double-submit token and request rate limiting | SameSite=Lax cookie, JSON-only API, CORS allow-list and password lockout cover the basics now | Before go-live |
 | SKIP-AUTH-8 | Session cache in Redis | Sessions are read from Postgres; fine at this size | Only if needed |
-| SKIP-DASH-1 | Cashier "Today's work limit" card and "Request more limit" (`workLimit` is `null`) | Needs the Daily limits module | Module 9 |
+| ~~SKIP-DASH-1~~ | ~~Cashier "Today's work limit" card~~ | **Done in module 9** (`workLimit`, `/limits/me`, `/limits/requests`) | — |
 | SKIP-DASH-2 | Cashier to-do list (KYC documents missing, passbook ready to print, overdue follow-up) | Needs member documents, passbook printing and recovery data | Modules 6, 7, 10 |
 | SKIP-DASH-3 | Branch-level dashboards (does a branch manager see only their branch?) | D16 / PRD §14 Q12 open. Society-wide figures for now; the cashier view is already branch-scoped | Answer to Q12 |
 | SKIP-DASH-4 | Business date from day-end close | "Today" is the calendar date in Asia/Kolkata until the Day book exists (D12 / Q18) | Module 11 + answer to Q18 |
@@ -209,6 +223,9 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-CASH-3 | Receipt as a PDF (`/receipt.pdf`) and "send receipt by SMS" | The browser prints the receipt page; PDFs come with Reports | Module 14 |
 | SKIP-CASH-4 | Cheque clearing (`pending_clearance`: a cheque deposit counted only after it clears) | Not in the PRD flows; cheques post at once like the mock | Ask the society |
 | SKIP-CASH-5 | Branch scope on the register (everyone sees every branch) | Branch scoping is open (backend plan §4.4 ⚖) | Decision on branch scope |
+| SKIP-LIM-1 | Morning preparation at "Prepare the morning top-up at" (pre-filled from yesterday), the 90% warning and "limit used up / request" messages to the super admin, the SMS to staff after a top-up | Scheduled jobs and notifications. "Copy yesterday's limits" works on the screen (the data is in `/limits/today`) | Module 12 |
+| SKIP-LIM-2 | "Unused limit carries forward" and the 9 PM / 6 AM reset times: limits are per India calendar day (midnight) | Needs the business-date rules of the day book | Module 11 |
+| SKIP-LIM-3 | Demo data has no limits or top-ups (every cashier starts "not topped up" until the super admin tops up) | The demo's transactions would need matching usage per person per day | Only if wanted for demos |
 | SKIP-DEP-3 | Interest posting (savings quarterly, RD/FD), RD auto-debit from savings, compulsory deposit auto-debit on the 10th, FD maturity (renew / pay out) | Scheduled jobs (BullMQ) | Module 12 |
 | SKIP-DEP-4 | Daily work limits when posting cash (used + amount ≤ limit, largest single entry) | Daily limits module | Module 9 |
 | SKIP-DEP-5 | Closing an account / closure requests; liens (guarantor blocks) as records — `blocked_paise` exists, the lien rows come with Loans | Deactivation settlement and loans | Modules 8, 10 |
@@ -281,6 +298,10 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | A49 | Declining a held withdrawal needs a reason but no code (nothing moves); reversing needs the super admin's code | Countersign, reversals |
 | A50 | Register KPIs cover the last 30 days including today; "Needs attention" counts every pending entry whatever its date, and failed ones in the window | Transactions |
 | A51 | Demo receipt numbers carry the date (`RCP-261112-019`); real ones are `RCPT/PAY/REV-2026-27-000123` (A42) | Demo data |
+| A52 | A staff member's limit "Counts against the limit" switches can only *excuse* kinds the society rule counts (they never add kinds); loan payouts follow the society rule only | Daily limits |
+| A53 | A largest-single-entry of ₹0 on a staff profile means "no separate cap" (the daily limit still applies); turning enforcement off also lifts the single-entry cap, but usage is still recorded | Daily limits |
+| A54 | Countersigned withdrawals use the limit of the person who entered them, on the day they are countersigned; reversing a counted entry gives that day's limit back to whoever entered it | Daily limits |
+| A55 | Branch managers (when allowed) top up staff of their own branch, never themselves, up to the "branch manager cap" in total per day; the daily maximum per person still applies | Daily limits |
 
 ## Frontend changes needed (record for the frontend team)
 | ID | Screen | Change |
@@ -310,6 +331,9 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | FE-23 | Countersign (PRD §13 gap) | Pending list = register `status=pending`; OTP dialog: `POST /approvals/challenges {action: 'txn.countersign', recordId}` → 6 digits → `/countersign`; "Decline" with a reason. Hide for the person who entered it (`OWN_ENTRY`) |
 | FE-24 | Reverse an entry (§5.20) | Reason (5+ characters) + OTP via `/approvals/challenges {action: 'txn.reverse'}` → `/reverse`; show the `actionText` ("Reverse receipt RCPT-…: 4 entries, ₹750 for …") so the super admin sees everything that will be reversed |
 | FE-25 | Receipt reprint | `GET /receipts/:receiptNo`, print "Duplicate copy" |
+| FE-27 | Daily Top-up | Data from `/limits/today`; Copy yesterday's limits = fill the table with `yesterday.limitPaise − today.limitPaise` (source `copy_yesterday`); Confirm = `/approvals/challenges {action: 'limits.topup', recordId: batch}` → `/limits/topups`; request cards → Approve (top-up with `requestId`, amount editable) / Decline |
+| FE-28 | Record payment, Collect EMI | `LIMIT_*` errors → the "Over your daily limit" box with **Request more limit** (`POST /limits/requests`); show "Your daily limit: ₹x left" from `/limits/me` (cash only) |
+| FE-29 | Cashier dashboard, Staff list / profile | Work-limit card from `workLimit`; Staff list columns and the profile's Limit history from `/limits/today` and `/limits/staff/:no/history` |
 | FE-11 | Security & login | "Sign-in alerts by SMS" → "by email"; "Confirm top-ups with OTP" saves with `PATCH /settings/limit-rules {requireOtp}`; devices from `/me/sessions` (per-device Sign out now really signs out that device, fixing the mock) |
 
 ## Tech decisions taken while building

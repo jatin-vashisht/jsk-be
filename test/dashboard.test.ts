@@ -297,7 +297,8 @@ describe('Dashboard', () => {
       const res = await get('/my-counter', cashier).expect(200);
       expect(res.body.emisDue).toMatchObject({ count: 3, collected: 1, pending: 2 });
       expect(res.body.kycPending).toBe(2);
-      expect(res.body.workLimit).toBeNull(); // Limits module not built yet
+      // Not topped up this morning: the card says so (limits.test.ts covers the rest).
+      expect(res.body.workLimit).toEqual({ limitPaise: 0, usedPaise: 0, leftPaise: 0, status: 'not_topped_up', warn: false, request: null });
     });
   });
 });

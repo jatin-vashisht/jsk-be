@@ -5,6 +5,7 @@ import { journalLines, transactions } from '../src/modules/cash/cash.schema';
 import { members } from '../src/modules/members/members.schema';
 import { createTestApp, type TestApp } from './helpers/app';
 import { resetDb } from './helpers/db';
+import { limitsNotEnforced } from './helpers/limits';
 import { factories } from './helpers/factories';
 import { createStaff, signIn } from './helpers/staff';
 
@@ -23,6 +24,7 @@ describe('Opening accounts and collecting registration fees', () => {
   beforeEach(async () => {
     t.clock.set('2026-11-12T12:00:00+05:30');
     ref = await resetDb(t.db);
+    await limitsNotEnforced(t.db);
     await createStaff(t.db, ref, { role: 'CASHIER', username: 'meena.k' });
     cookie = await signIn(t, 'meena.k');
     const m = await factories(t.db, ref).member({ name: 'Ramesh Kumar Gupta' });

@@ -4,15 +4,18 @@ import { AppError, Errors } from '../../common/errors';
 import { OtpService } from '../auth/otp.service';
 
 /** Actions that need the approver's own one-time code (backend plan §4.3). More arrive with loans, top-ups, day end. */
-export const APPROVAL_ACTIONS = ['txn.countersign', 'txn.reverse'] as const;
+export const APPROVAL_ACTIONS = ['txn.countersign', 'txn.reverse', 'limits.topup'] as const;
 export type ApprovalAction = (typeof APPROVAL_ACTIONS)[number];
 
 /** What the approver is approving, worked out by the module that owns the record. */
 export type ApprovalSubject = { recordId: string; amountPaise: number; text: string };
 
-/** Registered by the owning module: who may approve, and what exactly (checks the record's state too). */
+/**
+ * Registered by the owning module: who may approve (a permission key, or a check when it depends on
+ * society rules), and what exactly (checks the record's state too).
+ */
 export type Approvable = {
-  permission: string;
+  permission: string | ((auth: AuthContext) => Promise<boolean>);
   describe(recordId: string, auth: AuthContext): Promise<ApprovalSubject>;
 };
 
@@ -37,7 +40,8 @@ export class ApprovalsService {
   async challenge(action: ApprovalAction, recordId: string, auth: AuthContext, ip?: string | null) {
     const handler = this.handlers.get(action);
     if (!handler) throw Errors.notFound('Approval action');
-    if (!auth.permissions.has(handler.permission)) throw Errors.forbidden();
+    const allowed = typeof handler.permission === 'string' ? auth.permissions.has(handler.permission) : await handler.permission(auth);
+    if (!allowed) throw Errors.forbidden();
     const subject = await handler.describe(recordId, auth);
     const view = await this.otp.issue({
       subject: { type: 'staff', id: auth.staff.id, name: auth.staff.fullName },

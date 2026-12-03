@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ApprovalsModule } from '../approvals/approvals.module';
+import { LimitsModule } from '../limits/limits.module';
 import { CashController, ReceiptsController } from './cash.controller';
 import { CorrectionsService } from './corrections.service';
 import { CounterService } from './counter.service';
@@ -11,7 +12,7 @@ import { TransactionsService } from './transactions.service';
  * receipt reprints, countersign and reversals (approval codes from ApprovalsModule).
  */
 @Module({
-  imports: [ApprovalsModule],
+  imports: [ApprovalsModule, LimitsModule],
   controllers: [CashController, ReceiptsController],
   providers: [PostingService, CounterService, TransactionsService, CorrectionsService],
   exports: [PostingService],

@@ -11,8 +11,8 @@ import { APPROVAL_ACTIONS, ApprovalsService } from './approvals.service';
 
 class ChallengeDto extends createZodDto(
   z.object({
-    action: z.enum(APPROVAL_ACTIONS, { error: 'Unknown approval' }).describe('txn.countersign (withdrawals.approve) · txn.reverse (super admin)'),
-    recordId: z.string({ error: 'Which record?' }).trim().toUpperCase().min(1, 'Which record?').describe('e.g. TXN-200123'),
+    action: z.enum(APPROVAL_ACTIONS, { error: 'Unknown approval' }).describe('txn.countersign (withdrawals.approve) · txn.reverse (super admin) · limits.topup (super admin; branch managers when the rules allow)'),
+    recordId: z.string({ error: 'Which record?' }).trim().toUpperCase().min(1, 'Which record?').describe('TXN-200123; for limits.topup the batch "STF-004=5000000;STF-009=2500000" (staff no = paise, sorted)'),
   }),
 ) {}
 

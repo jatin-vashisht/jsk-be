@@ -4,6 +4,7 @@ import type { AuthContext } from '../../common/auth/auth-context';
 import { Clock } from '../../common/clock';
 import { addDays, daysBetween, monthStart, monthsBack, type IsoDate } from '../../common/dates';
 import { DB, type Db } from '../../db/db.module';
+import { LimitsService } from '../limits/limits.service';
 import { SocietyPolicy } from '../settings/society-policy';
 import { counterLabel, parseArray, statusLabel, txnLabel, type TxnRow } from '../cash/txn-labels';
 
@@ -36,6 +37,7 @@ export class DashboardService {
     @Inject(DB) private readonly db: Db,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(SocietyPolicy) private readonly policy: SocietyPolicy,
+    @Inject(LimitsService) private readonly limits: LimitsService,
   ) {}
 
   private async rows<T>(query: SQL): Promise<T[]> {
@@ -300,7 +302,7 @@ export class DashboardService {
         receiptNo: r.receipt_no,
         signedAmountPaise: r.direction === 'out' ? -n(r.amount_paise) : n(r.amount_paise),
       })),
-      workLimit: null,
+      workLimit: await this.limits.workLimit(auth),
     };
   }
 }

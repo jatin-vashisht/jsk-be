@@ -173,7 +173,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 ---
 
 ### Frontend connection (jsk-fe, 2–3 Dec 2026, **uncommitted local changes, not pushed**)
-`jsk-fe` forwards `/api/v1/*` to this backend (`next.config.ts` rewrites, `API_URL` in `jsk-fe/.env.local`), same origin as production behind Caddy. Checked in a visible browser: **22/22 flows** (2 Dec: login, dashboards, staff) + **22/22 flows** (3 Dec: members and settings) + **30/30 flows** (3 Dec: deposits, fees, record payment, passbook) + **19/19 flows** (3 Dec: transactions as cashier, branch manager and super admin — held withdrawal, countersign with a code, decline, own entry, reversal, reprints) + **18/18 flows** (3 Dec: daily limits — refused before the top-up, request, approve / decline, bulk top-up with a code, over the limit, dashboard card, Staff list and profile) + an 8-flow re-check of the 2 Dec screens, no console errors other than the error responses the checks provoke on purpose.
+`jsk-fe` forwards `/api/v1/*` to this backend (`next.config.ts` rewrites, `API_URL` in `jsk-fe/.env.local`), same origin as production behind Caddy. Checked in a visible browser: **22/22 flows** (2 Dec: login, dashboards, staff) + **22/22 flows** (3 Dec: members and settings) + **30/30 flows** (3 Dec: deposits, fees, record payment, passbook) + **19/19 flows** (3 Dec: transactions as cashier, branch manager and super admin — held withdrawal, countersign with a code, decline, own entry, reversal, reprints) + **18/18 flows** (3 Dec: daily limits — refused before the top-up, request, approve / decline, bulk top-up with a code, over the limit, dashboard card, Staff list and profile) + **29/29 flows** (3 Dec: loans — loan officer applies (draft, then submit) and blocks guarantor funds, branch manager approves with a code, cashier issues to savings and collects a cash EMI, super admin reverses it, Notify all guarantors, Repayments, foreclosure from savings, recovery agent and data entry views) + an 8-flow re-check of the 2 Dec screens, no console errors other than the error responses the checks provoke on purpose.
 
 | Screen | Live from the API | Still demo data ("Preview" tag) |
 |---|---|---|
@@ -197,6 +197,16 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | Settings → My profile / Security / Notifications | ✅ profile save, change password, sign-in alerts, top-up OTP (super admin), signed-in devices with sign-out, notification choices (SMS column disabled) | Profile photo |
 | Settings → Society settings | ✅ all sections incl. collection target, saved feedback with who/when | — |
 | Settings → Daily limit rules | ✅ load/save, role table with active staff counts | — |
+| Loans register | ✅ KPIs, portfolio health (counts and amounts), tabs with counts, search / scheme / issued filters and paging (server-side), Export CSV; New loan only for `loans.create` | — |
+| New loan | ✅ live borrower card (eligibility, problems), live guarantor checks, schemes / tenures / EMI days / fee and shares from the API, Save draft (`?draft=` reopens it), submit with the API's field errors | Document uploads (paper file for now) |
+| Loan details (overview, schedule, guarantors) | ✅ header figures by stage, actions by permission (continue draft, block funds, approve with a code, reject with a reason, issue, Collect EMI, Foreclose, Statement CSV), terms, repayment progress, projected / real schedule with paid / part paid / overdue, guarantors and their blocks, activity | Documents tab ("uploads come later") |
+| Block guarantor funds | ✅ each guarantor's deposit accounts with what is free, pre-filled (FD → RD → SB → CD), API errors per account | — |
+| Issue loan | ✅ checks, payout to savings / NEFT (reference) / cash (daily limit box + Request more limit), first EMI, schedule, amount after fee and shares, DSB voucher | Issue date is always today; agreement / documents checks point to the paper file |
+| Loan transactions | ✅ issue and EMIs with the split, late (penal) and reversed rows, totals, receipt panel, EMI reversal by the super admin with a code | Send receipt by SMS |
+| Collect EMI / Foreclose dialogs | ✅ what is due (overdue, penal, most that can be paid), cash (limit box) / UPI; payoff quote and collection (from savings, NEFT, UPI, cash) | — |
+| Repayments | ✅ due this month / overdue / received with counts, search, total, Collect, Export CSV | — |
+| Guarantors | ✅ KPIs, tabs with counts, scheme and search filters, Notify all (letters), export | SMS to guarantors |
+| Recovery Map | ✅ overdue loans oldest first, overdue and outstanding amounts, NPA label, guarantors | Map / locations |
 
 ## 3. Skipped for now (pick these up later)
 
@@ -378,6 +388,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | FE-33 | Issue loan | Payout codes `savings`, `neft`, `cash`; fee, shares and net from the loan's `quote`; `LIMIT_*` and cash-cap errors as on Record payment |
 | FE-34 | Collect EMI | Amounts from `/loans/:no/due` (`duePaise`, `maxPaise`); the receipt shows `allocation` and `instalments`; over `maxPaise` → "use foreclosure"; foreclosure quote from `/loans/:no/foreclosure` |
 | FE-35 | Repayments, Guarantors, Recovery | Tabs → query params; Export → `/repayments/export.csv`; "Notify all" → `POST /guarantors/notify` (letters for now); the recovery map has no locations yet (SKIP-LOAN-6) |
+| FE-36 | Loan pages | **Done in the uncommitted jsk-fe changes (FE-30 … FE-35).** Next.js keeps the previous page mounted (hidden) after a client navigation, so a page must close its own dialogs before `router.push` (Issue loan does) |
 | FE-11 | Security & login | "Sign-in alerts by SMS" → "by email"; "Confirm top-ups with OTP" saves with `PATCH /settings/limit-rules {requireOtp}`; devices from `/me/sessions` (per-device Sign out now really signs out that device, fixing the mock) |
 
 ## Tech decisions taken while building

@@ -107,6 +107,7 @@ src/
     daybook/       day book (vouchers, cash position, totals by head), cash count → approval → day closed (DayLock in every posting), reopen
     notifications/ outbox (Notify.emit in the same transaction), dispatcher → in-app bell + email per preferences, daily jobs (overdue scan + letters, summaries)
     files/         uploads through the API (size + real type), member / loan / staff documents, link-on-save, KYC view audit, clean-up
+    reports/       report library (16), CSV reports from the ledger and registers stored in S3 exports/, export history, audit of every export
     health/
 drizzle/           SQL migrations
 test/              end-to-end tests + helpers (app, db reset, staff sign-in, data factories)

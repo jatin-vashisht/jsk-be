@@ -23,6 +23,7 @@ Where a choice depends on a business rule, it is also an assumption (A…) so th
 | DEC-09 | Channels for staff and members | Staff: in-app + email (per preferences). Members/guarantors: printed letters; SMS only after DLT | Decided 23 Dec 2026 |
 | DEC-10 | Guarantor 30-day alert | Automatic printed-letter notices from the daily scan (Society switch, on by default) | Decided 23 Dec 2026 |
 | DEC-11 | File storage and uploads | Through the API into S3 (S3Mock locally); one private bucket; pending uploads attached when the form is saved | Decided 23 Dec 2026 |
+| DEC-12 | Reports and exports | CSV generated on request, kept as a file in S3 `exports/` with a run record; every export audited (one interceptor for all screens) | Decided 23 Dec 2026 |
 
 ---
 
@@ -214,3 +215,32 @@ that was never attached is deleted for good. The bucket's versioning (AWS-SETUP.
 
 **Storage keys** are `kyc/`, `loans/`, `staff/` or `exports/`, then `YYYY/MM/<file id>.<ext>`. They never
 contain a name or an ID number, so the bucket listing reveals nothing (backend plan §7).
+
+## DEC-12 · Reports: CSV on request, kept in S3, every export audited
+
+**What.**
+- `POST /reports/:code/runs` builds the report's CSV and stores it as a file (`exports/…`). It records a
+  `report_runs` row, which gives "Last run" and the export history, and writes `report.exported` to the
+  audit log.
+- Downloading the file (`GET /files/:id/content`) writes `report.downloaded`.
+- Every CSV a screen exports (members, loans, transactions, staff, repayments, day book, deposits…) writes
+  `export.downloaded` with the filters used. This is done by one interceptor, so no controller can forget.
+- Money reports (trial balance, profit & loss, balance sheet, receipts & payments) come from the
+  **ledger** (journal lines). Registers come from their tables.
+
+**Why.**
+- Generate on request: the data is small (one society), so a report takes well under a second and nothing
+  needs a queue. The worker is there if scheduled reports are added later.
+- Keep the file in S3 (the owner noted reports and exports are related to S3): the export history can hand
+  out the **same figures** again, even after more entries are posted. S3 is cheap. A lifecycle rule can
+  expire old exports after 90 days (AWS-SETUP.md).
+- Audit every export: PRD §5.26 ("Every export is recorded in the Audit Log") and §11.
+- CSV, not PDF: CSV opens in Excel, which the office already uses. PDFs need agreed layouts (SKIP-FILES-1).
+  The day book and the other screens print from the browser.
+
+**Limits to know.**
+- Profit & loss only shows what the system posts: loan interest, penal interest, fees, and deposit interest
+  once interest posting exists (SKIP-DEP-3).
+- Salaries, rent and other office expenses aren't entered anywhere yet (SKIP-REP-3).
+- The balance sheet shows the year's result as a "Surplus" line. Year-end closing entries and transfers to
+  the reserve fund are not done (SKIP-REP-4).

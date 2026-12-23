@@ -152,3 +152,19 @@ export const accountLiens = pgTable(
     index('account_liens_account_idx').on(t.accountId),
   ],
 );
+
+/**
+ * Loans already announced as N+ days overdue (module 12 daily scan), one row per loan and the
+ * oldest unpaid due date it was announced for: a loan is announced once per time it falls behind.
+ */
+export const loanOverdueAlerts = pgTable(
+  'loan_overdue_alerts',
+  {
+    loanId: uuid()
+      .notNull()
+      .references(() => loans.id, { onDelete: 'cascade' }),
+    oldestDueDate: isoDate().notNull(),
+    alertedAt: tstz().notNull().defaultNow(),
+  },
+  (t) => [unique('loan_overdue_alerts_uq').on(t.loanId, t.oldestDueDate)],
+);

@@ -6,6 +6,7 @@ import { ConfigModule } from './config/config.module';
 import { ENV, type Env } from './config/env';
 import { DbModule } from './db/db.module';
 import { MailModule } from './infra/mail/mailer';
+import { QueueModule } from './infra/queue/queue';
 import { RedisModule } from './infra/redis/redis.module';
 import { CryptoModule } from './common/crypto.module';
 import { AccessModule } from './modules/access/access.module';
@@ -17,6 +18,8 @@ import { AccountsModule } from './modules/accounts/accounts.module';
 import { CashModule } from './modules/cash/cash.module';
 import { LoansModule } from './modules/loans/loans.module';
 import { MembersModule } from './modules/members/members.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { NotifyModule } from './modules/notifications/notify';
 import { SettingsModule } from './modules/settings/settings.module';
 import { SettingsCoreModule } from './modules/settings/society-policy';
 import { StaffModule } from './modules/staff/staff.module';
@@ -45,6 +48,8 @@ import { HealthController } from './modules/health/health.controller';
     DbModule,
     RedisModule,
     MailModule,
+    QueueModule,
+    NotifyModule,
     CryptoModule,
     AuditModule,
     SettingsCoreModule,
@@ -58,6 +63,7 @@ import { HealthController } from './modules/health/health.controller';
     LoansModule,
     AccountsModule,
     DayBookModule,
+    NotificationsModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_PIPE, useClass: ZodValidationPipe }],

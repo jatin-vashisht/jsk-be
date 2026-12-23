@@ -3,6 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { AppError } from '../../common/errors';
 import { rupees } from '../../common/money';
 import type { DbOrTx } from '../../db/db.module';
+import { Notify } from '../notifications/notify';
 import { SocietyPolicy } from '../settings/society-policy';
 import { staff } from '../staff/staff.schema';
 import { counted, limitKind } from './limits-rules';
@@ -17,13 +18,16 @@ export type Usage = { staffId: string; type: string; mode: string; amountPaise: 
  */
 @Injectable()
 export class LimitUsage {
-  constructor(@Inject(SocietyPolicy) private readonly policy: SocietyPolicy) {}
+  constructor(
+    @Inject(SocietyPolicy) private readonly policy: SocietyPolicy,
+    @Inject(Notify) private readonly notify: Notify,
+  ) {}
 
   private async countedFor(tx: DbOrTx, u: Usage) {
-    const [who] = await tx.select({ role: staff.roleCode, counts: staff.limitCounts, maxSingle: staff.maxSinglePaise }).from(staff).where(eq(staff.id, u.staffId));
+    const [who] = await tx.select({ role: staff.roleCode, counts: staff.limitCounts, maxSingle: staff.maxSinglePaise, name: staff.fullName }).from(staff).where(eq(staff.id, u.staffId));
     if (who.role === 'SUPER_ADMIN') return null;
     const rules = await this.policy.limitRules();
-    return counted(limitKind(u.type, u.mode), rules.counts, who.counts) ? { rules, maxSingle: who.maxSingle } : null;
+    return counted(limitKind(u.type, u.mode), rules.counts, who.counts) ? { rules, maxSingle: who.maxSingle, name: who.name } : null;
   }
 
   async consume(tx: DbOrTx, u: Usage) {
@@ -49,10 +53,26 @@ export class LimitUsage {
       }
     }
     // Not enforced (or within the limit): the usage is always recorded.
-    await tx
+    const [after] = await tx
       .insert(staffDailyLimits)
       .values({ staffId: u.staffId, businessDate: u.businessDate, usedPaise: u.amountPaise })
-      .onConflictDoUpdate({ target: [staffDailyLimits.staffId, staffDailyLimits.businessDate], set: { usedPaise: sql`${staffDailyLimits.usedPaise} + ${u.amountPaise}` } });
+      .onConflictDoUpdate({ target: [staffDailyLimits.staffId, staffDailyLimits.businessDate], set: { usedPaise: sql`${staffDailyLimits.usedPaise} + ${u.amountPaise}` } })
+      .returning();
+    // N8: tell whoever tops up when this entry crosses the warning level, and again when it's all used.
+    if (after.limitPaise > 0) {
+      const pct = (paise: number) => Math.floor((paise * 100) / after.limitPaise);
+      const before = pct(after.usedPaise - u.amountPaise);
+      const now = pct(after.usedPaise);
+      const crossed = [c.rules.warnAtPercent, 100].filter((level) => before < level && now >= level);
+      if (crossed.length) {
+        const level = Math.max(...crossed);
+        await this.notify.emit(
+          tx,
+          { type: 'limit.warning', staffId: u.staffId, staffName: c.name, usedPaise: after.usedPaise, limitPaise: after.limitPaise, percent: level === 100 ? 100 : now },
+          `limit-warning:${u.staffId}:${u.businessDate}:${level}:${after.limitPaise}`,
+        );
+      }
+    }
   }
 
   /** A reversal of a counted entry gives that day's limit back. */

@@ -9,6 +9,7 @@ import { AccountsService } from '../accounts/accounts.service';
 import { accounts } from '../accounts/accounts.schema';
 import { ApprovalsService } from '../approvals/approvals.service';
 import { AuditService } from '../audit/audit.service';
+import { Notify } from '../notifications/notify';
 import { PostingService, type PostingMeta } from '../cash/posting.service';
 import { postingActor } from '../cash/receipt';
 import type { Leg } from '../cash/ledger-rules';
@@ -48,6 +49,7 @@ export class LoansService implements OnModuleInit {
     @Inject(PostingService) private readonly posting: PostingService,
     @Inject(AccountsService) private readonly accountsService: AccountsService,
     @Inject(ApprovalsService) private readonly approvals: ApprovalsService,
+    @Inject(Notify) private readonly notify: Notify,
   ) {}
 
   onModuleInit() {
@@ -343,7 +345,7 @@ export class LoansService implements OnModuleInit {
   }
 
   async block(loanNo: string, input: { blocks: { memberNo: string; accountNo: string; amountPaise: number }[] }, auth: AuthContext, meta: PostingMeta) {
-    const { loan } = await this.loanWithMember(loanNo);
+    const { loan, member: borrower } = await this.loanWithMember(loanNo);
     return this.db.transaction(async (tx) => {
       const [locked] = await tx.select().from(loans).where(eq(loans.id, loan.id)).for('update');
       if (locked.status !== 'block_pending') throw this.notWaiting(loan.loanNo, 'for guarantor funds');
@@ -383,6 +385,7 @@ export class LoansService implements OnModuleInit {
       await tx.update(loans).set({ status: 'pending_approval' }).where(eq(loans.id, loan.id));
       const total = input.blocks.reduce((s, b) => s + b.amountPaise, 0);
       await this.audit.record(this.auditOf('loan.funds_blocked', loan.loanNo, auth, meta, { blockedPaise: total, accounts: nos }), tx);
+      await this.notify.emit(tx, { type: 'loan.awaiting_approval', loanNo: loan.loanNo, memberName: borrower.fullName, amountPaise: loan.principalPaise, byName: auth.staff.fullName });
       return { loanNo: loan.loanNo, status: 'pending_approval' as const, blockedPaise: total };
     });
   }
@@ -397,7 +400,7 @@ export class LoansService implements OnModuleInit {
 
   // ── Approve, reject ─────────────────────────────────────────────────────────────────────────
   async approve(loanNo: string, input: { challengeId: string; otp: string }, auth: AuthContext, meta: PostingMeta) {
-    const { loan } = await this.loanWithMember(loanNo);
+    const { loan, member } = await this.loanWithMember(loanNo);
     if (loan.status !== 'pending_approval') throw this.notWaiting(loan.loanNo, 'for approval');
     await this.approvals.confirm(input.challengeId, input.otp, { action: 'loan.approve', recordId: loan.loanNo, amountPaise: loan.principalPaise }, auth);
     const today = this.clock.today();
@@ -406,18 +409,24 @@ export class LoansService implements OnModuleInit {
       if (locked.status !== 'pending_approval') throw this.notWaiting(loan.loanNo, 'for approval');
       await tx.update(loans).set({ status: 'ready_to_issue', approvedOn: today, approvedByStaffId: auth.staff.id }).where(eq(loans.id, loan.id));
       await this.audit.record(this.auditOf('loan.approved', loan.loanNo, auth, meta, { amountPaise: loan.principalPaise }, { otpVerified: true }), tx);
+      if (loan.createdByStaffId !== auth.staff.id) {
+        await this.notify.emit(tx, { type: 'loan.decided', loanNo: loan.loanNo, memberName: member.fullName, approved: true, reason: null, toStaffId: loan.createdByStaffId, byName: auth.staff.fullName });
+      }
     });
     return { loanNo: loan.loanNo, status: 'ready_to_issue' as const, approvedOn: today, approvedBy: { staffNo: auth.staff.staffNo, fullName: auth.staff.fullName } };
   }
 
   async reject(loanNo: string, reason: string, auth: AuthContext, meta: PostingMeta) {
-    const { loan } = await this.loanWithMember(loanNo);
+    const { loan, member } = await this.loanWithMember(loanNo);
     await this.db.transaction(async (tx) => {
       const [locked] = await tx.select().from(loans).where(eq(loans.id, loan.id)).for('update');
       if (!['block_pending', 'pending_approval', 'ready_to_issue'].includes(locked.status)) throw new AppError(HttpStatus.CONFLICT, 'LOAN_STAGE', `${loan.loanNo} can't be rejected now.`);
       await this.releaseLiens(tx, loan.id);
       await tx.update(loans).set({ status: 'rejected', decisionReason: reason }).where(eq(loans.id, loan.id));
       await this.audit.record(this.auditOf('loan.rejected', loan.loanNo, auth, meta, undefined, { reason }), tx);
+      if (loan.createdByStaffId !== auth.staff.id) {
+        await this.notify.emit(tx, { type: 'loan.decided', loanNo: loan.loanNo, memberName: member.fullName, approved: false, reason, toStaffId: loan.createdByStaffId, byName: auth.staff.fullName });
+      }
     });
     return { loanNo: loan.loanNo, status: 'rejected' as const, reason };
   }

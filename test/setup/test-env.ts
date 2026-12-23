@@ -17,5 +17,8 @@ export function applyTestEnv() {
     LOG_LEVEL: 'silent',
     SWAGGER_ENABLED: 'false',
     COOKIE_SECURE: 'false',
+    // Tests run jobs by calling the services; no background worker inside the test app.
+    WORKER_ENABLED: 'false',
+    QUEUE_PREFIX: 'jsk-test',
   });
 }

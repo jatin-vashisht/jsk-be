@@ -58,6 +58,14 @@ export const envSchema = z
       .default(DEV_FIELD_KEY)
       .refine((k) => Buffer.from(k, 'base64').length === 32, 'must be 32 random bytes, base64-encoded (openssl rand -base64 32)'),
     TEMP_PASSWORD_HOURS: int(72, 1),
+
+    // Links in emails point at the staff app (the frontend), e.g. https://crm.<domain>.
+    APP_URL: z.string().url('must be a URL like https://crm.example.org').default('http://localhost:3000'),
+    // Background jobs (BullMQ on REDIS_URL): delivering notifications, emails, daily summaries, scans.
+    // true = this process runs the worker too (local dev, or a single container). In production the
+    // API runs with false and a separate container runs `node dist/worker.js` (always on).
+    WORKER_ENABLED: bool.default(false),
+    QUEUE_PREFIX: z.string().regex(/^[a-z0-9_-]+$/, 'lowercase letters, digits, - or _').default('jsk'),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production') {

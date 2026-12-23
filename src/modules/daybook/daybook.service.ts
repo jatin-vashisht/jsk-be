@@ -11,6 +11,7 @@ import type { RequestMeta } from '../../common/request-meta';
 import { DB, type Db, type DbOrTx } from '../../db/db.module';
 import { ApprovalsService } from '../approvals/approvals.service';
 import { AuditService } from '../audit/audit.service';
+import { Notify } from '../notifications/notify';
 import { dayClosed } from './day-lock';
 import { DAY_HEADS, dayActions, differenceText, headOf, voucherDetail } from './daybook-rules';
 import { dayBooks, type DayBookStatus } from './daybook.schema';
@@ -68,6 +69,7 @@ export class DayBookService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(ApprovalsService) private readonly approvals: ApprovalsService,
+    @Inject(Notify) private readonly notify: Notify,
   ) {
     this.approvals.register('daybook.approve', {
       permission: 'superadmin',
@@ -304,6 +306,8 @@ export class DayBookService {
         },
         tx,
       );
+      // N19: the day book is ready for the super admin.
+      await this.notify.emit(tx, { type: 'daybook.counted', date, countedPaise: input.countedCashPaise, differenceText: differenceText(difference), byName: auth.staff.fullName });
     });
     return this.get({ date, cashOnly: false }, auth);
   }
@@ -337,6 +341,9 @@ export class DayBookService {
         },
         tx,
       );
+      if (row.countedByStaffId && row.countedByStaffId !== auth.staff.id) {
+        await this.notify.emit(tx, { type: 'daybook.approved', date, countedById: row.countedByStaffId, closingPaise: row.countedCashPaise!, byName: auth.staff.fullName });
+      }
     });
     return this.get({ date, cashOnly: false }, auth);
   }

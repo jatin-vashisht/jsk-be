@@ -26,7 +26,7 @@ Work goes module by module. A module is **done** only when everything in the "De
 | 9 | **Daily work limits & top-ups**: each counted cash entry uses the poster's limit inside the posting (row-locked), largest single entry, enforcement switch; top-ups (one or many staff, approval code bound to the batch, daily maximum, branch managers when the rules allow), extra-limit requests (approve with any amount / decline), Daily Top-up screen data, history, your own limit, the cashier dashboard card | ✅ | 6 endpoints. Morning preparation job, warnings to the super admin, carry-forward and other reset times ⏭️ (module 12) |
 | 10 | **Loans**: new loan (draft / submit, borrower and guarantor checks, eligibility), block guarantor funds (liens), approve with a code / reject, issue (savings, NEFT or cash; fee and shares deducted; DSB voucher), register + KPIs + details, EMIs (penal → interest → principal, part payments), closure and foreclosure (liens released), EMI reversal, loan transactions + statement, Repayments, Guarantors register + notices, Recovery list | ✅ | 25 endpoints. Documents ⏭️ (module 13), messages and the overdue job ⏭️ (module 12), recovery map location ⏭️ (open) |
 | 11 | **Day book / day end**: every voucher of a day (filters by branch, staff, head, cash only), cash position from the cash ledger, totals by head, CSV; the cashier's cash count (a difference needs a note), the super admin's approval with a code, which **locks the date** for every posting; reopen today's day with a reason and a code | ✅ | 5 endpoints. Business date = India calendar date + closed-day lock (**DEC-01**, `docs/DECISIONS.md`). Branch-level counts, denominations, cash short/excess vouchers ⏭️ |
-| 12 | Notifications (in-app, email; SMS later) + BullMQ worker | ⬜ | |
+| 12 | **Notifications + background worker**: transactional outbox written with each change, BullMQ worker (in the API in dev, `node dist/worker.js` in production), in-app bell + email per person's preferences with retries; events: large withdrawal, new member, loan waiting / decided, extra-limit request / answer / top-up, limit warning (warn % and 100%), day book counted / approved; daily jobs with catch-up: 11 AM overdue scan (+ automatic guarantor letters), branch cash summary, 7 PM summary; bell API + "View all" | ✅ | 4 endpoints + the worker. SMS / WhatsApp ⏭️ (DLT), Brevo daily budget warning ⏭️. Decisions **DEC-06 … DEC-10** |
 | 13 | Files (S3 uploads, local S3 stand-in) | ⬜ | |
 | 14 | Reports & exports | ⬜ | |
 | 15 | Audit log screen, search, help desk | ⬜ | Audit *writing* exists since module 1 |
@@ -93,6 +93,16 @@ Posting now answers `409 LIMIT_NOT_TOPPED_UP`, `LIMIT_EXCEEDED` (details: limit,
 Rules the PostingService enforces: account and membership open; money leaving an account ≤ balance − blocked; cash withdrawals ≤ the cash payout cap (₹20,000, a limit rule); withdrawals above the countersign threshold (₹50,000) are refused until countersign exists; non-cash needs a reference; one posting per idempotency key; two withdrawals at once can't overdraw (row locks).
 
 | 23 Dec 2026 | **Day book / day end (module 11)**: decision D12 taken (DEC-01: calendar date, approved day locked). Day book read model over transactions + the cash ledger (opening = cash ledger before the day; reversals under the head they undo; reversed entries flagged on their own day), count → approve (code bound to the counted amount; refused with `DAY_CHANGED` when entries arrived after the count) → reopen (today only, reason + code). `DayLock` checked first in every posting path (counter, fees, EMIs, loan payouts, countersign, reversal). Checked live on the dev DB: count → approve → posting refused → reopen → posting works | **482 passing** (9 new end-to-end, 5 new unit); day book files 99% of lines (the one uncovered line is a helper for module 12) |
+
+| 23 Dec 2026 | **Notifications + worker (module 12)**: `outbox_events` in the same transaction as each change (DEC-06), dispatcher with SKIP LOCKED and a savepoint per event, recipients by permission (role defaults ± personal overrides) minus whoever caused it, preferences per event (defaults from Settings), in-app rows + queued email rows (5 attempts with backoff, then failed; a sweep re-queues lost jobs), daily jobs once a day after their time (DEC-08), overdue scan with `loan_overdue_alerts` and automatic letter notices (DEC-10), BullMQ 5 worker (DEC-07). Checked live on the dev DB: the worker in the API process delivered the bell items and the emails (Mailpit), and the first tick ran the overdue scan (7 loans, 8 guarantor letters) and the 7 PM summary (11 emails) | **499 passing** (13 new end-to-end incl. the real BullMQ worker against Redis + Mailpit, 5 new unit); notifications files 99% of lines |
+
+### Notifications API (module 12)
+| Endpoint | Screen part (PRD) | Permission |
+|---|---|---|
+| `GET /notifications?tab=all\|unread\|approvals\|loans&page=&pageSize=` | Bell (§5.36) and the "View all" page: items with module, time, Today / Yesterday group, read state, inline Approve / Decline for a waiting extra-limit request; chip counts | signed in (own items only) |
+| `GET /notifications/unread-count` | Bell badge | signed in |
+| `POST /notifications/:id/read` · `POST /notifications/read-all` | Opening an item · Mark all as read | signed in (own items only) |
+| Worker (`npm run worker`, or `WORKER_ENABLED=true` in the API) | Delivers events every 3 s; emails with retries; daily jobs every minute (11:00 overdue scan, cash summary at the Society setting, 19:00 summary) | — |
 
 ### Day book API (module 11)
 | Endpoint | Screen part (PRD) | Permission |
@@ -185,7 +195,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 ---
 
 ### Frontend connection (jsk-fe, 2–3 Dec 2026, **uncommitted local changes, not pushed**)
-`jsk-fe` forwards `/api/v1/*` to this backend (`next.config.ts` rewrites, `API_URL` in `jsk-fe/.env.local`), same origin as production behind Caddy. Checked in a visible browser: **22/22 flows** (2 Dec: login, dashboards, staff) + **22/22 flows** (3 Dec: members and settings) + **30/30 flows** (3 Dec: deposits, fees, record payment, passbook) + **19/19 flows** (3 Dec: transactions as cashier, branch manager and super admin — held withdrawal, countersign with a code, decline, own entry, reversal, reprints) + **18/18 flows** (3 Dec: daily limits — refused before the top-up, request, approve / decline, bulk top-up with a code, over the limit, dashboard card, Staff list and profile) + **10/10 flows** (23 Dec: day book — cashier counts (a mismatch needs a note), super admin approves with a code, posting refused on the closed day, reopen with a reason, cash-only / head / date filters, Show all, Excel, Cash book link, recovery agent refused) + **29/29 flows** (3 Dec: loans — loan officer applies (draft, then submit) and blocks guarantor funds, branch manager approves with a code, cashier issues to savings and collects a cash EMI, super admin reverses it, Notify all guarantors, Repayments, foreclosure from savings, recovery agent and data entry views) + an 8-flow re-check of the 2 Dec screens, no console errors other than the error responses the checks provoke on purpose.
+`jsk-fe` forwards `/api/v1/*` to this backend (`next.config.ts` rewrites, `API_URL` in `jsk-fe/.env.local`), same origin as production behind Caddy. Checked in a visible browser: **22/22 flows** (2 Dec: login, dashboards, staff) + **22/22 flows** (3 Dec: members and settings) + **30/30 flows** (3 Dec: deposits, fees, record payment, passbook) + **19/19 flows** (3 Dec: transactions as cashier, branch manager and super admin — held withdrawal, countersign with a code, decline, own entry, reversal, reprints) + **18/18 flows** (3 Dec: daily limits — refused before the top-up, request, approve / decline, bulk top-up with a code, over the limit, dashboard card, Staff list and profile) + **6/6 flows** (23 Dec: notifications — large withdrawal on the branch manager's bell within seconds, Approvals chip → Transactions, extra-limit request with Decline (answer on the cashier's bell) and Approve (→ Daily Top-up), day book ready, Mark all as read, View all page) + **10/10 flows** (23 Dec: day book — cashier counts (a mismatch needs a note), super admin approves with a code, posting refused on the closed day, reopen with a reason, cash-only / head / date filters, Show all, Excel, Cash book link, recovery agent refused) + **29/29 flows** (3 Dec: loans — loan officer applies (draft, then submit) and blocks guarantor funds, branch manager approves with a code, cashier issues to savings and collects a cash EMI, super admin reverses it, Notify all guarantors, Repayments, foreclosure from savings, recovery agent and data entry views) + an 8-flow re-check of the 2 Dec screens, no console errors other than the error responses the checks provoke on purpose.
 
 | Screen | Live from the API | Still demo data ("Preview" tag) |
 |---|---|---|
@@ -219,6 +229,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | Repayments | ✅ due this month / overdue / received with counts, search, total, Collect, Export CSV | — |
 | Guarantors | ✅ KPIs, tabs with counts, scheme and search filters, Notify all (letters), export | SMS to guarantors |
 | Recovery Map | ✅ overdue loans oldest first, overdue and outstanding amounts, NPA label, guarantors | Map / locations |
+| Notifications bell (top bar) + "View all" page (`/notifications`) | ✅ unread badge (refreshed every 30 s and on open), All / Unread / Approvals / Loans chips with counts, Today / Yesterday groups, opening an item marks it read and goes to its screen, Mark all as read, inline Decline / Approve (→ Daily Top-up approval) for extra-limit requests; page with tabs and paging | — |
 | Day book (+ Cash book = `?heads=cash`) | ✅ date list with status, branch / staff / head / cash-only filters (in the URL), cash cards (opening carried from the previous day, receipts and payments with the cash part, closing counted / expected), entries + Show all, totals by head, sign-off, **Count cash** dialog (difference needs a note), **Approve day book** and **Reopen day** with the approval code, Excel (CSV from the API), Print / PDF (browser print) | — |
 
 ## 3. Skipped for now (pick these up later)
@@ -248,7 +259,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | ~~SKIP-DASH-4~~ | ~~Business date from day-end close~~ **Closed 23 Dec 2026 by DEC-01:** "today" is the India calendar date by decision; an approved day is locked | — | — |
 | ~~SKIP-DASH-5~~ | ~~Collection-efficiency target as a society setting~~ | **Done in module 5** (`targets.collectionTargetBp`; the frontend has no field for it yet) | — |
 | SKIP-INFRA-1 | S3 and a local S3 stand-in container | Not needed until uploads | Module 13 |
-| SKIP-INFRA-2 | BullMQ worker process and queues | Not needed until the first scheduled job | Module 12 |
+| ~~SKIP-INFRA-2~~ | ~~BullMQ worker process and queues~~ **Done in module 12** (DEC-07): one queue, job schedulers, `dist/worker.js` | — | — |
 | SKIP-INFRA-3 | Production Dockerfile, production compose, Caddy, backups to S3 | Deployment phase | Before go-live |
 | SKIP-INFRA-4 | ESLint/Prettier configuration | Type checking (`npm run typecheck`) runs in the build | Any time |
 | SKIP-DATA-1 | Members, accounts, loans and transactions tables have only the columns the dashboard needs | Each module adds its own columns with its own migration | Modules 6–10 |
@@ -256,13 +267,13 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-SET-2 | Rate history with effective dates. Only the current rate is stored; loans and accounts copy the rate when created, and every change is in the audit log | Matters only if savings interest for one quarter spans a rate change | Module 7 decides |
 | SKIP-SET-3 | FD rate bands (1–3 years, 7.25–7.75%): one "Fixed deposit (2 years)" rate for now | PRD §14 Q6 open | Answer to Q6 |
 | SKIP-SET-4 | Member SMS switches (after every transaction, EMI reminder) are stored but nothing is sent | No SMS provider/DLT yet (D7) | Module 12 + DLT |
-| SKIP-SET-5 | Notification preferences are stored; nothing is delivered from them yet | Notifications module | Module 12 |
+| ~~SKIP-SET-5~~ | ~~Notification preferences are stored; nothing is delivered from them yet~~ **Done in module 12**: in-app / email follow each person's choices | — | — |
 | SKIP-SET-6 | City name in "Where you're signed in" and in alerts (only browser · OS and IP) | Needs a GeoIP database file | Any time (MaxMind GeoLite2 is free) |
 | SKIP-SET-7 | Closing a branch only checks staff; members and accounts based there aren't checked yet | Those tables get their APIs later | Modules 6–7 |
 | SKIP-SET-8 | Cash-deposit cap as a setting (D6 says "configurable"); only the cash payout cap (₹20,000) is a setting now | Off by default (D6: cash deposits allowed) | Module 8 |
 | ~~SKIP-DEP-1~~ | ~~Countersign of large withdrawals~~ | **Done in module 8** | — |
 | ~~SKIP-DEP-2~~ | ~~Reversals~~ | **Done in module 8** for deposits, withdrawals, fees and shares (SKIP-CASH-2 for the rest) | — |
-| SKIP-CASH-1 | Messages to approvers ("Large withdrawal needs your countersign: ₹75,000") and the SMS receipt to the member after each entry | Notifications | Module 12 |
+| SKIP-CASH-1 | ~~Messages to approvers~~ (**done in module 12**: "Large withdrawal needs your countersign" in-app + email). Still skipped: the SMS receipt to the member after each transaction | SMS needs the society's DLT registration | DLT + an SMS provider (backend plan §2) |
 | SKIP-CASH-2 | Reversing disbursals, interest and closure payouts → `REVERSAL_NOT_SUPPORTED`. (**EMIs: done in module 10**, except the payment that closed a loan — SKIP-LOAN-5) | Interest jobs; un-issuing a loan needs a rule | Module 12, SKIP-LOAN-5 |
 | SKIP-CASH-3 | Receipt as a PDF (`/receipt.pdf`) and "send receipt by SMS" | The browser prints the receipt page; PDFs come with Reports | Module 14 |
 | SKIP-CASH-4 | Cheque clearing (`pending_clearance`: a cheque deposit counted only after it clears) | Not in the PRD flows; cheques post at once like the mock | Ask the society |
@@ -274,6 +285,9 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-DEP-4 | Daily work limits when posting cash (used + amount ≤ limit, largest single entry) | Daily limits module | Module 9 |
 | SKIP-DEP-5 | Closing an account / closure requests. (Liens as records: **done in module 10**, `account_liens`) | Deactivation settlement | Later |
 | ~~SKIP-DEP-6~~ | ~~Business date from the day book~~ **Closed 23 Dec 2026 by DEC-01** (postings use today's India date; closed days are locked) | — | — |
+| SKIP-NOTIF-1 | SMS (and WhatsApp) as a channel: staff SMS column stays hidden; member and guarantor messages (receipts, EMI reminders, overdue notices) | Needs DLT registration, a sender header and approved templates (backend plan §2, §8) | DLT + provider keys in `.env` |
+| SKIP-NOTIF-2 | Brevo daily budget (300/day): count emails and warn the admin at 80 % | Not needed at today's volume (~50–100 a day) | Before go-live on the Brevo free plan |
+| SKIP-NOTIF-3 | Older emails still sent directly in the background (sign-in alerts, temporary passwords, email-change notices), not through the outbox | They worked before module 12; moving them adds no feature | Any time (small change) |
 | SKIP-DAY-1 | Day book and cash count **per branch** (one book and one count for the whole society now; branch is a filter) | One sign-off in the UI; branch scoping (D16) is open | Answer to D16 / "does each branch count its own cash?" |
 | SKIP-DAY-2 | Note-wise cash count (denominations ₹500 × n …) | No field in the UI | A design for it |
 | SKIP-DAY-3 | Booking a count difference as a "cash short / excess" voucher (the difference is recorded with a note only) | Needs the society's accounting rule (who bears a shortage) | Ask the society / CA |
@@ -286,10 +300,10 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-MEM-6 | Automatic "dormant" after 12 months without activity | Scheduled job | Module 12 |
 | SKIP-MEM-7 | Nominee date of birth, mobile and share %, marital status, alternate mobile (columns exist; nothing captures them) | Not on the forms (gap G17) | Frontend |
 | SKIP-MEM-8 | Members list bulk actions (Send SMS, Export selected), Import, row ⋯ menu | Not designed (gap G8) | Design |
-| SKIP-MEM-9 | Messages: "new member waiting for approval" to approvers, welcome SMS on approval | Notifications | Module 12 (+ DLT for SMS) |
+| SKIP-MEM-9 | ~~"New member waiting for approval" to approvers~~ (**done in module 12**). Still skipped: the welcome SMS on approval | DLT | DLT + an SMS provider |
 | SKIP-LOAN-1 | Documents on a loan application (income proof, guarantor consent, sanction letter) | Needs uploads | Module 13 |
-| SKIP-LOAN-2 | Messages: guarantors told when their funds are blocked and released, "loan waiting for approval" to approvers, EMI reminders and receipts by SMS. "Notify all" records a **letter** notice per guarantor (`guarantor_notices.channel = letter`) | Notifications, DLT | Module 12 |
-| SKIP-LOAN-3 | The morning job: automatic guarantor notices at 30 days overdue (society switch "Alert guarantors at 30 days overdue"), NPA as a stored status. Health, overdue days and penal are worked out **live** from the schedule on every read instead | Scheduled jobs | Module 12 |
+| SKIP-LOAN-2 | ~~"Loan waiting for approval" to approvers~~ and the decision back to the loan officer (**done in module 12**). Still skipped: SMS to guarantors when their funds are blocked / released and to the borrower at issue / closure | DLT | DLT + an SMS provider |
+| ~~SKIP-LOAN-3~~ | ~~The morning job: automatic guarantor notices at 30 days overdue~~ **Done in module 12** (DEC-10): the 11 AM scan records letter notices when the Society switch is on | — | — |
 | SKIP-LOAN-4 | Demo loans have no lien rows, so the Guarantors register shows ₹0 blocked for them (new loans block normally) | Demo data predates liens | Only if wanted for demos |
 | SKIP-LOAN-5 | Reversing a disbursal (un-issuing a loan) and reversing the payment that **closed** a loan (refused with `LOAN_NOT_RUNNING`: the liens were already released) | Needs a rule for re-blocking guarantor funds and cancelling the schedule | Ask the society |
 | SKIP-LOAN-6 | Recovery list location (map pin): `location` is always null | PRD §5.22: how and when a location is recorded is open | Answer + design |
@@ -370,6 +384,11 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | A68 | ⚖ The day book lists entries that moved money: completed ones, and ones reversed later (flagged "reversed"); the reversal is a payment/receipt on the day it was posted, under the head of what it undid. Held withdrawals appear on the day they are countersigned | Day book |
 | A69 | ⚖ **Opening cash** = cash ledger balance at the start of the day; **expected closing** = opening + cash in − cash out (UPI / NEFT / transfers are in the receipts and payments totals, not in cash). A count that doesn't match needs a note; it isn't booked as a voucher (DEC-03) | Cash cards, sign-off |
 | A70 | ⚖ Counting: `reports.view` + `cash.post` (cashiers, accountants, branch managers, loan officers), again until approved, also for a past day that isn't closed; approving and reopening: **super admin** with a code (the super admin may approve their own count). Approval is refused if entries arrived after the count (DEC-04, DEC-05) | Permissions, day end |
+| A71 | ⚖ A large withdrawal waiting for a countersign is announced to everyone with `withdrawals.approve` (branch managers, super admin) except the person who entered it | Notifications |
+| A72 | ⚖ "New member waiting for approval" → everyone with `members.approve`; "Loan waiting for approval" (after guarantor funds are blocked) → everyone with `loans.approve`; the approval / rejection → the staff member who created the loan | Notifications |
+| A73 | ⚖ Extra-limit requests and limit warnings (when a cashier crosses the rules' "warn at %" and again at 100 %) → whoever may top up (`limits.topup`: the super admin); the answer and every top-up → the staff member | Notifications |
+| A74 | ⚖ Day book counted → the super admin ("ready — closing cash matched"); day book approved → the cashier who counted | Notifications |
+| A75 | ⚖ Overdue scan at **11:00** (loans at least the Society setting's days behind, 30) → `loans.approve` holders + recovery agents; daily summary at **19:00** to every active staff member (email by default, own entries and limit; society totals and waiting approvals for those with the society dashboard); branch cash summary to branch managers at the Society settings time, only when switched on | Daily jobs |
 | A65 | Collecting EMIs and foreclosing need `repayments.create` + `cash.post` (cashiers, accountants, loan officers, recovery agents, branch managers, super admin); "Notify all" guarantors needs `loans.edit`; the Recovery list needs `repayments.view` | Permissions |
 | A55 | Branch managers (when allowed) top up staff of their own branch, never themselves, up to the "branch manager cap" in total per day; the daily maximum per person still applies | Daily limits |
 
@@ -411,6 +430,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | FE-34 | Collect EMI | Amounts from `/loans/:no/due` (`duePaise`, `maxPaise`); the receipt shows `allocation` and `instalments`; over `maxPaise` → "use foreclosure"; foreclosure quote from `/loans/:no/foreclosure` |
 | FE-35 | Repayments, Guarantors, Recovery | Tabs → query params; Export → `/repayments/export.csv`; "Notify all" → `POST /guarantors/notify` (letters for now); the recovery map has no locations yet (SKIP-LOAN-6) |
 | FE-36 | Loan pages | **Done in the uncommitted jsk-fe changes (FE-30 … FE-35).** Next.js keeps the previous page mounted (hidden) after a client navigation, so a page must close its own dialogs before `router.push` (Issue loan does) |
+| FE-37 | Top bar bell | **Done in the uncommitted jsk-fe changes:** the bell reads `/notifications` (polls the unread count every 30 s); the mock notifications are no longer shown. New page `/notifications` ("View all", no Figma frame) |
 | FE-11 | Security & login | "Sign-in alerts by SMS" → "by email"; "Confirm top-ups with OTP" saves with `PATCH /settings/limit-rules {requireOtp}`; devices from `/me/sessions` (per-device Sign out now really signs out that device, fixing the mock) |
 
 ## Tech decisions taken while building
@@ -429,6 +449,8 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | Loan health, overdue days and penal are computed from the schedule on each read (no stored "overdue"/"NPA" flag, no nightly job yet) | One source of truth; nothing to drift until the module 12 job exists |
 | Loan EMIs and disbursals go through `PostingService.postLoan` with explicit ledger legs; modules hook reversals with `posting.onReverse(type, hook)` | The PostingService stays the only way money moves, and the loans module puts its schedule back inside the same reversal transaction |
 | Day-end lock as a row lock on `day_books` (share lock in every posting, update lock in the approval) | No posting can slip in between the approval's check and its commit, and postings don't block each other |
+| Notifications through a transactional outbox, dispatched with `FOR UPDATE SKIP LOCKED` and one savepoint per event | Two workers never send the same event twice; one bad event never blocks the rest (DEC-06) |
+| BullMQ **5.x** (not 6) | The line I know best, still maintained; only `src/infra/queue/queue.ts` touches it (DEC-07) |
 | Held withdrawals have no journal entry until countersigned | The ledger only ever holds money that moved; "held" is the pending rows, subtracted from what is available |
 
 ---

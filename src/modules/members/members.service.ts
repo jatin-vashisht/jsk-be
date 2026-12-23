@@ -11,6 +11,7 @@ import { INDIAN_STATES } from '../../common/states';
 import { DB, type Db, type DbOrTx } from '../../db/db.module';
 import { AccountsService } from '../accounts/accounts.service';
 import { AuditService } from '../audit/audit.service';
+import { Notify } from '../notifications/notify';
 import { PostingService, type PostingMeta } from '../cash/posting.service';
 import { assertMayHandle, postingActor } from '../cash/receipt';
 import { branches } from '../settings/settings.schema';
@@ -50,6 +51,7 @@ export class MembersService {
     @Inject(StaffService) private readonly staff: StaffService,
     @Inject(AccountsService) private readonly accountsService: AccountsService,
     @Inject(PostingService) private readonly posting: PostingService,
+    @Inject(Notify) private readonly notify: Notify,
   ) {}
 
   private actor(a: AuthContext) {
@@ -160,6 +162,7 @@ export class MembersService {
         },
         tx,
       );
+      await this.notify.emit(tx, { type: 'member.registered', memberNo: no, memberName: input.fullName, byName: actor.staff.fullName });
       return no;
     });
     const fees = registrationFees(input.shares, await this.policy.registrationFees());

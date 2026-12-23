@@ -17,6 +17,11 @@ Where a choice depends on a business rule, it is also an assumption (A…) so th
 | DEC-03 | Opening cash | The cash ledger's balance at the start of the day | Decided 23 Dec 2026 |
 | DEC-04 | Changes after the count | Approval is refused; the cash must be counted again | Decided 23 Dec 2026 |
 | DEC-05 | Late counts | A past day that isn't closed can still be counted and approved | Decided 23 Dec 2026 |
+| DEC-06 | How notifications are sent | Transactional outbox → worker → in-app rows + email rows with retries | Decided 23 Dec 2026 |
+| DEC-07 | Where the worker runs | One BullMQ queue; inside the API in dev, its own container in production | Decided 23 Dec 2026 |
+| DEC-08 | Daily job timing | "Once a day, after its time" with catch-up (`job_runs`), checked every minute | Decided 23 Dec 2026 |
+| DEC-09 | Channels for staff and members | Staff: in-app + email (per preferences). Members/guarantors: printed letters; SMS only after DLT | Decided 23 Dec 2026 |
+| DEC-10 | Guarantor 30-day alert | Automatic printed-letter notices from the daily scan (Society switch, on by default) | Decided 23 Dec 2026 |
 
 ---
 
@@ -86,3 +91,77 @@ away, and the approval is the real close.
 **Why.** A count may be done at 7 PM and only entered the next morning, or the super admin may approve late.
 Past days take no new entries anyway, so their expected cash can't move. Days that are never counted stay
 "not closed". The screen shows that, and it blocks nothing.
+
+## DEC-06 · Notifications: transactional outbox → worker → delivery rows
+
+**What.** A module that changes something also writes an `outbox_events` row **in the same database
+transaction** (`Notify.emit(tx, …)`). The worker reads new events (`FOR UPDATE SKIP LOCKED`), works out
+who should get each one and through which channels, and writes one `notifications` row per person and
+channel: `in_app` (delivered) or `email` (queued, then sent / failed).
+
+**Alternatives.** Sending email straight from the request handler, as module 5's sign-in alerts still do.
+Or putting jobs on the queue right after the commit.
+
+**Why.**
+- A change that rolls back never notifies anyone, and a change that commits always does. With
+  "send after commit", a crash between the commit and the send loses the message.
+- A slow or broken mail server (Brevo down, SMTP timeouts) never slows the counter, an approval or a
+  posting.
+- Every email has a row with its status, attempts and last error. Failed emails are retried with
+  backoff (5 attempts), and a sweep re-queues any whose queue job was lost.
+- The bell is just a query on `notifications`, so read state lives per person on the server.
+
+## DEC-07 · One BullMQ queue; the worker runs inside the API in dev, separately in production
+
+**What.** One queue (`jobs`, Redis prefix `QUEUE_PREFIX`), with job schedulers:
+- outbox dispatch every 3 s;
+- email sweep every 2 min;
+- daily-jobs tick every 60 s.
+
+`WORKER_ENABLED=true` makes a process run the worker. Production runs the API with `false` and a second
+container with `node dist/worker.js` (the same code, without HTTP).
+
+**Why.**
+- BullMQ was already decided (D14).
+- One queue is plenty for one society, a few hundred messages a day.
+- Running the worker in-process in dev saves memory on this machine.
+- A separate container in production means a long job never delays a page.
+- BullMQ **5.x** is used (5.81): it is the line I know best and it is still maintained. 6.x came out recently;
+  moving up later should not change our code (one file: `src/infra/queue/queue.ts`).
+
+## DEC-08 · Daily jobs: "once a day, after its time", with catch-up
+
+**What.** Every minute the worker checks the daily jobs:
+- overdue scan, after 11:00;
+- branch cash summary, after the Society settings time (18:00), when switched on;
+- daily summary, after 19:00.
+
+Each job runs once per date (a `job_runs` row, written in the same transaction as the job's events).
+
+**Why.** There is one server, and deploys or restarts happen in the evening. With exact cron times, a
+restart at 6:59 PM would skip that day's summary. With "after its time, once", the job runs as soon as the
+worker is back. The rows also record when each job ran and what it did.
+
+## DEC-09 · Who is told, and how
+
+**Staff** get **in-app + email**, as each person chooses in Settings → Notification preferences (no choice
+saved = the default). SMS to staff stays off: staff codes go by email (D7).
+
+**Members and guarantors** get no automatic messages yet, because SMS needs the society's DLT registration
+(backend plan §2, Appendix A.5). Guarantors get the **printed letter** (DEC-10).
+
+Who receives each event (the audience) is in `notification-rules.ts` and in assumptions A71–A75 (to confirm
+with the society). Nobody is told about their own action. For example, the cashier who entered a large
+withdrawal isn't asked to countersign it.
+
+## DEC-10 · Guarantor alert at 30 days overdue: automatic letter notices
+
+**What.** The daily scan takes running loans that are at least *Society settings → "Alert guarantors at N
+days overdue"* days behind (30 by default). If the switch is on (the default), it records a **letter**
+notice for each guarantor not yet told since the loan fell behind: the same record as the Guarantors
+screen's "Notify all". It then tells staff "N more loans are now 30+ days overdue". Each loan is announced
+once each time it falls behind (`loan_overdue_alerts`).
+
+**Why.** The setting exists in Society settings and the PRD lists the job (§6.10). The letter is the only
+channel available without DLT. The office prints the letters from the Guarantors screen, as it does today.
+SMS to guarantors is added once DLT exists (SKIP-LOAN-2).

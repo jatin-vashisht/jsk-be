@@ -54,6 +54,20 @@ export class SocietyPolicy {
     return (await this.row())?.collectionTargetBp ?? 9500;
   }
 
+  /** Society settings → Member notifications: the switches the background jobs follow (module 12). */
+  async memberNotifications(): Promise<{ guarantorAlert: boolean; guarantorAlertDaysOverdue: number; branchCashSummary: boolean; branchCashSummaryAt: string }> {
+    const [r] = await this.db
+      .select({
+        guarantorAlert: societySettings.guarantorAlert,
+        guarantorAlertDaysOverdue: societySettings.guarantorAlertDaysOverdue,
+        branchCashSummary: societySettings.branchCashSummary,
+        branchCashSummaryAt: societySettings.branchCashSummaryAt,
+      })
+      .from(societySettings)
+      .limit(1);
+    return r ?? { guarantorAlert: true, guarantorAlertDaysOverdue: 30, branchCashSummary: false, branchCashSummaryAt: '18:00' };
+  }
+
   /** Fees collected at registration (Society settings → Fees & charges). */
   async registrationFees(): Promise<{ admissionFeePaise: number; shareValuePaise: number; firstCompulsoryDepositPaise: number; passbookFeePaise: number }> {
     const [r] = await this.db

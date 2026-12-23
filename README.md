@@ -84,10 +84,11 @@ Hand-written SQL (triggers etc.): `npx drizzle-kit generate --custom --name <nam
 ```
 src/
   main.ts, app.module.ts, app.setup.ts   bootstrap, global pipes/filters/guards, Swagger
+  worker.ts        background worker (same modules, no HTTP): npm run worker
   config/          env schema (zod) — the only place settings are read
   common/          clock (business dates), dates, ids (UUID v7), money (rupees, audit diffs), csv, states, errors, auth decorators
   db/              Drizzle setup, migrator, seed (reference data, test staff, demo data)
-  infra/           redis, mail (SMTP)
+  infra/           redis, mail (SMTP), queue (BullMQ: one queue, job schedulers, the worker)
   modules/
     access/        roles, permission keys, role defaults, effective permissions
     auth/          staff login, OTP (mock/email), sessions, guards, known devices + new-device alerts
@@ -104,6 +105,7 @@ src/
     limits/        daily work limits: usage inside each posting, top-ups (approval code per batch), requests, history
     loans/         applications, guarantor checks and liens, approval, issue, EMIs, closure / foreclosure, repayments, guarantors, recovery
     daybook/       day book (vouchers, cash position, totals by head), cash count → approval → day closed (DayLock in every posting), reopen
+    notifications/ outbox (Notify.emit in the same transaction), dispatcher → in-app bell + email per preferences, daily jobs (overdue scan + letters, summaries)
     health/
 drizzle/           SQL migrations
 test/              end-to-end tests + helpers (app, db reset, staff sign-in, data factories)

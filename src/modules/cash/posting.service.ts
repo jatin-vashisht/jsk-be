@@ -6,6 +6,7 @@ import { DB, type Db, type DbOrTx } from '../../db/db.module';
 import { accounts, type AccountProduct } from '../accounts/accounts.schema';
 import { AuditService } from '../audit/audit.service';
 import { DayLock } from '../daybook/day-lock';
+import { Notify } from '../notifications/notify';
 import { LimitUsage } from '../limits/limit-usage';
 import { members } from '../members/members.schema';
 import { branches } from '../settings/settings.schema';
@@ -91,6 +92,7 @@ export class PostingService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(LimitUsage) private readonly limits: LimitUsage,
     @Inject(DayLock) private readonly dayLock: DayLock,
+    @Inject(Notify) private readonly notify: Notify,
   ) {}
 
   /** The Loans module registers what to undo when an EMI is reversed. */
@@ -179,7 +181,7 @@ export class PostingService {
     const source = req.sourceAccountId ? locked.get(req.sourceAccountId) : undefined;
     if ((req.accountId && !account) || (req.sourceAccountId && !source)) throw Errors.notFound('Account');
 
-    const [member] = await tx.select({ status: members.status }).from(members).where(eq(members.id, req.memberId)).limit(1);
+    const [member] = await tx.select({ status: members.status, fullName: members.fullName }).from(members).where(eq(members.id, req.memberId)).limit(1);
     if (!member) throw Errors.notFound('Member');
     if (member.status === 'deactivated' || member.status === 'rejected') throw closedMember();
     for (const a of [account, source]) {
@@ -246,6 +248,10 @@ export class PostingService {
       },
       tx,
     );
+    // N10: a large withdrawal waits for a countersign; tell the people who can give it.
+    if (held) {
+      await this.notify.emit(tx, { type: 'withdrawal.held', txnNo, accountNo: account!.accountNo, memberName: member.fullName, amountPaise: req.amountPaise, posterId: actor.staffId, posterName: actor.name });
+    }
     return { txnId: txn.id, txnNo, receiptNo: receipt, status: txn.status, businessDate: today, postedAt: now, replayed: false, balances };
   }
 

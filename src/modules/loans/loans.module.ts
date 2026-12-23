@@ -14,6 +14,6 @@ import { LoansService } from './loans.service';
   imports: [CashModule, AccountsModule, ApprovalsModule],
   controllers: [LoansController, RepaymentsController, GuarantorsController, RecoveryController],
   providers: [LoansService, LoansReadService, LoanServicingService, LoanListsService],
-  exports: [LoansService],
+  exports: [LoansService, LoanListsService],
 })
 export class LoansModule {}

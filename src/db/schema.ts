@@ -12,3 +12,4 @@ export * from '../modules/accounts/accounts.schema';
 export * from '../modules/loans/loans.schema';
 export * from '../modules/cash/cash.schema';
 export * from '../modules/daybook/daybook.schema';
+export * from '../modules/notifications/notifications.schema';

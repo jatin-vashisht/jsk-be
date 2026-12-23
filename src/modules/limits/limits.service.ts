@@ -10,6 +10,7 @@ import { AccessService } from '../access/access.service';
 import { ROLES, type RoleCode } from '../access/permissions';
 import { ApprovalsService } from '../approvals/approvals.service';
 import { AuditService } from '../audit/audit.service';
+import { Notify } from '../notifications/notify';
 import { transactions } from '../cash/cash.schema';
 import { SocietyPolicy } from '../settings/society-policy';
 import { branches } from '../settings/settings.schema';
@@ -38,6 +39,7 @@ export class LimitsService implements OnModuleInit {
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(ApprovalsService) private readonly approvals: ApprovalsService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(Notify) private readonly notify: Notify,
   ) {}
 
   onModuleInit() {
@@ -271,6 +273,12 @@ export class LimitsService implements OnModuleInit {
           },
           tx,
         );
+        await this.notify.emit(
+          tx,
+          forRequest
+            ? { type: 'limit.decided', requestId: request!.id, staffId: s.id, approved: true, amountPaise: item.amountPaise, byName: auth.staff.fullName }
+            : { type: 'limit.topped_up', staffId: s.id, amountPaise: item.amountPaise, byName: auth.staff.fullName, reason: input.reason || null },
+        );
         out.push({ staffNo: s.staffNo, fullName: s.fullName, addedPaise: item.amountPaise, limitPaise: row.limitPaise, usedPaise: row.usedPaise, leftPaise: left(row) });
       }
       if (request) {
@@ -291,24 +299,32 @@ export class LimitsService implements OnModuleInit {
     if (input.amountPaise > rules.maxTopUpPaise) throw new FieldErrors({ amountPaise: `The daily maximum is ${rupees(rules.maxTopUpPaise)}` });
     const date = this.clock.today();
     // One waiting request per person per day (a unique index, so two at the same moment can't both get in).
-    const [row] = await this.db
-      .insert(limitRequests)
-      .values({ staffId: auth.staff.id, businessDate: date, amountPaise: input.amountPaise, message: input.message, createdAt: this.clock.now() })
-      .onConflictDoNothing()
-      .returning();
+    const row = await this.db.transaction(async (tx) => {
+      const [r] = await tx
+        .insert(limitRequests)
+        .values({ staffId: auth.staff.id, businessDate: date, amountPaise: input.amountPaise, message: input.message, createdAt: this.clock.now() })
+        .onConflictDoNothing()
+        .returning();
+      if (!r) return undefined;
+      await this.audit.record(
+        {
+          action: 'limits.requested',
+          module: 'limits',
+          actor: { type: 'staff', id: auth.staff.id, name: auth.staff.fullName, role: auth.staff.roleName },
+          record: { type: 'staff', id: auth.staff.staffNo },
+          reason: input.message,
+          after: { amountPaise: input.amountPaise },
+          request: meta,
+        },
+        tx,
+      );
+      await this.notify.emit(tx, { type: 'limit.requested', requestId: r.id, staffId: auth.staff.id, staffName: auth.staff.fullName, amountPaise: input.amountPaise, message: input.message });
+      return r;
+    });
     if (!row) {
       const [open] = await this.db.select().from(limitRequests).where(and(eq(limitRequests.staffId, auth.staff.id), eq(limitRequests.businessDate, date), eq(limitRequests.status, 'pending')));
       throw new AppError(HttpStatus.CONFLICT, 'REQUEST_PENDING', `You already have a request waiting (${rupees(open.amountPaise)}).`);
     }
-    await this.audit.record({
-      action: 'limits.requested',
-      module: 'limits',
-      actor: { type: 'staff', id: auth.staff.id, name: auth.staff.fullName, role: auth.staff.roleName },
-      record: { type: 'staff', id: auth.staff.staffNo },
-      reason: input.message,
-      after: { amountPaise: input.amountPaise },
-      request: meta,
-    });
     return this.requestView(row);
   }
 
@@ -321,15 +337,21 @@ export class LimitsService implements OnModuleInit {
       .where(eq(limitRequests.id, id));
     if (!r || (branchOnly && r.branchId !== auth.staff.branchId)) throw Errors.notFound('Request');
     if (r.req.status !== 'pending') throw new AppError(HttpStatus.CONFLICT, 'REQUEST_DECIDED', 'That request was already decided.');
-    await this.db.update(limitRequests).set({ status: 'declined', decidedByStaffId: auth.staff.id, decidedAt: this.clock.now(), decisionNote: note || null }).where(eq(limitRequests.id, id));
-    await this.audit.record({
-      action: 'limits.request_declined',
-      module: 'limits',
-      actor: { type: 'staff', id: auth.staff.id, name: auth.staff.fullName, role: auth.staff.roleName },
-      record: { type: 'staff', id: r.staffNo },
-      reason: note || null,
-      after: { amountPaise: r.req.amountPaise },
-      request: meta,
+    await this.db.transaction(async (tx) => {
+      await tx.update(limitRequests).set({ status: 'declined', decidedByStaffId: auth.staff.id, decidedAt: this.clock.now(), decisionNote: note || null }).where(eq(limitRequests.id, id));
+      await this.audit.record(
+        {
+          action: 'limits.request_declined',
+          module: 'limits',
+          actor: { type: 'staff', id: auth.staff.id, name: auth.staff.fullName, role: auth.staff.roleName },
+          record: { type: 'staff', id: r.staffNo },
+          reason: note || null,
+          after: { amountPaise: r.req.amountPaise },
+          request: meta,
+        },
+        tx,
+      );
+      await this.notify.emit(tx, { type: 'limit.decided', requestId: id, staffId: r.req.staffId, approved: false, amountPaise: r.req.amountPaise, byName: auth.staff.fullName });
     });
     return { id, status: 'declined' as const };
   }

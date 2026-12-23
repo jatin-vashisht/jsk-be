@@ -4,10 +4,10 @@ import type { AuthContext } from '../../common/auth/auth-context';
 import { Clock } from '../../common/clock';
 import { toCsv } from '../../common/csv';
 import { addMonths, daysBetween, monthStart, type IsoDate } from '../../common/dates';
-import { DB, type Db } from '../../db/db.module';
+import { DB, type Db, type DbOrTx } from '../../db/db.module';
 import { AuditService } from '../audit/audit.service';
 import { loanHealth } from './loans-rules';
-import { guarantorNotices } from './loans.schema';
+import { guarantorNotices, loanOverdueAlerts } from './loans.schema';
 import { loanStatusLabel } from './loans-read.service';
 
 const n = (v: unknown) => Number(v ?? 0);
@@ -176,6 +176,36 @@ export class LoanListsService {
       });
     }
     return { notified: due.length, loans: new Set(due.map((g) => g.loan_id)).size };
+  }
+
+  /**
+   * The daily overdue scan (module 12 job, PRD §6.10 "Guarantor alert at 30 days overdue"): running
+   * loans now `days`+ days behind that haven't been announced for this time they fell behind, and —
+   * when the society switch is on — a printed-letter notice for each of their guarantors not yet told.
+   */
+  async overdueScan(tx: DbOrTx, days: number, letters: boolean) {
+    const behind = (await this.guarantees()).filter((g) => g.loan_status === 'active' && g.oldest_unpaid && g.daysOverdue >= days);
+    const loans = new Map<string, { loanNo: string; memberName: string; daysOverdue: number; oldest: string }>();
+    for (const g of behind) loans.set(g.loan_id, { loanNo: g.loan_no, memberName: g.borrower, daysOverdue: g.daysOverdue, oldest: g.oldest_unpaid! });
+    const fresh: { loanNo: string; memberName: string; daysOverdue: number }[] = [];
+    for (const [loanId, l] of loans) {
+      const added = await tx.insert(loanOverdueAlerts).values({ loanId, oldestDueDate: l.oldest, alertedAt: this.clock.now() }).onConflictDoNothing().returning({ loanId: loanOverdueAlerts.loanId });
+      if (added.length) fresh.push({ loanNo: l.loanNo, memberName: l.memberName, daysOverdue: l.daysOverdue });
+    }
+    const due = letters ? behind.filter((g) => !g.notified) : [];
+    if (due.length) {
+      await tx.insert(guarantorNotices).values(due.map((g) => ({ loanId: g.loan_id, guarantorMemberId: g.member_id, channel: 'letter' as const, sentAt: this.clock.now() })));
+      await this.audit.record(
+        {
+          action: 'guarantors.notified',
+          module: 'loans',
+          actor: { type: 'system', name: 'Daily overdue scan' },
+          after: { guarantors: due.length, loans: [...new Set(due.map((g) => g.loan_no))], channel: 'letter', automatic: true },
+        },
+        tx,
+      );
+    }
+    return { loans: fresh.sort((a, b) => b.daysOverdue - a.daysOverdue), letters: due.length };
   }
 
   // ── Recovery list ───────────────────────────────────────────────────────────────────────────

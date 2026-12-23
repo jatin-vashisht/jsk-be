@@ -15,3 +15,4 @@ export * from '../modules/daybook/daybook.schema';
 export * from '../modules/notifications/notifications.schema';
 export * from '../modules/files/files.schema';
 export * from '../modules/reports/reports.schema';
+export * from '../modules/helpdesk/helpdesk.schema';

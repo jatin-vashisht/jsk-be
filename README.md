@@ -92,7 +92,7 @@ src/
   modules/
     access/        roles, permission keys, role defaults, effective permissions
     auth/          staff login, OTP (mock/email), sessions, guards, known devices + new-device alerts
-    audit/         append-only audit log
+    audit/         append-only audit log; Audit Log screen API (actions in words, filters, CSV)
     dashboard/     dashboard read model (6 endpoints)
     staff/         staff accounts (17 endpoints), temporary passwords, login hours, drafts;
                    "Your account" /me (profile, security, signed-in devices, notification choices)
@@ -108,6 +108,8 @@ src/
     notifications/ outbox (Notify.emit in the same transaction), dispatcher → in-app bell + email per preferences, daily jobs (overdue scan + letters, summaries)
     files/         uploads through the API (size + real type), member / loan / staff documents, link-on-save, KYC view audit, clean-up
     reports/       report library (16), CSV reports from the ledger and registers stored in S3 exports/, export history, audit of every export
+    search/        global search (members, loans, transactions, accounts), scoped by permission
+    helpdesk/      tickets: raise, replies, status by the super admin, notifications both ways
     health/
 drizzle/           SQL migrations
 test/              end-to-end tests + helpers (app, db reset, staff sign-in, data factories)

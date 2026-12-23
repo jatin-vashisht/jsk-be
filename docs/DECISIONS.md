@@ -23,6 +23,9 @@ Where a choice depends on a business rule, it is also an assumption (A…) so th
 | DEC-09 | Channels for staff and members | Staff: in-app + email (per preferences). Members/guarantors: printed letters; SMS only after DLT | Decided 23 Dec 2026 |
 | DEC-10 | Guarantor 30-day alert | Automatic printed-letter notices from the daily scan (Society switch, on by default) | Decided 23 Dec 2026 |
 | DEC-11 | File storage and uploads | Through the API into S3 (S3Mock locally); one private bucket; pending uploads attached when the form is saved | Decided 23 Dec 2026 |
+| DEC-13 | Help desk (PRD Q "inside the product or a vendor desk?") | Inside the product; the super admin answers tickets | Decided 23 Dec 2026 |
+| DEC-14 | Global search | Plain SQL over members, loans, transactions and accounts; only the groups you may see | Decided 23 Dec 2026 |
+| DEC-15 | Audit Log screen | Super admin only; the server turns each action code into words | Decided 23 Dec 2026 |
 | DEC-12 | Reports and exports | CSV generated on request, kept as a file in S3 `exports/` with a run record; every export audited (one interceptor for all screens) | Decided 23 Dec 2026 |
 
 ---
@@ -244,3 +247,47 @@ contain a name or an ID number, so the bucket listing reveals nothing (backend p
 - Salaries, rent and other office expenses aren't entered anywhere yet (SKIP-REP-3).
 - The balance sheet shows the year's result as a "Surplus" line. Year-end closing entries and transfers to
   the reserve fund are not done (SKIP-REP-4).
+
+## DEC-13 · Help desk inside the product, answered by the super admin
+
+**Question (PRD §5.34, §14).** Are tickets handled inside the product (by the super admin) or by an
+external vendor support desk?
+
+**Choice.** Inside the product.
+- Any staff member raises a ticket: category, subject, the transaction or member it is about, details.
+- The super admin is told (bell + email per their preferences). They see every ticket, reply, and set it to
+  In progress, Planned or Resolved; the person who raised it is told each time.
+- A reply from the raiser reopens a resolved ticket.
+- Everything is audited.
+
+**Why.**
+- There is no vendor desk today.
+- Most ticket categories are things only the super admin can do anyway: reversals, member corrections,
+  access.
+- Notifications and the audit log already exist, so nothing new is needed.
+- Moving to an external desk later is a matter of forwarding `ticket.raised` events.
+
+**Privacy.** The dialog says "Don't include Aadhaar numbers". The API **refuses** a ticket or reply that
+contains a 12-digit Aadhaar-like number, because tickets aren't encrypted like the KYC fields.
+
+## DEC-14 · Global search with plain SQL, scoped to what you may see
+
+**What.** The top bar's quick results (5 per group) and the `/search` page search members (name, member
+ID, mobile), loans (loan no., borrower), transactions (TXN, receipt no., UPI/cheque reference, member,
+account) and deposit accounts. Each group is shown only to people with permission to view it: data entry
+sees members and accounts, not loans or money.
+
+**Why.** At one society's size (thousands of members, about 100k transactions), `ILIKE` on indexed
+columns answers in milliseconds (backend plan §1.2: plain Postgres is enough). A search engine would be
+one more server to run. If it ever gets slow, a `pg_trgm` index is the next step (SKIP-SEARCH-1).
+
+## DEC-15 · Audit Log: super admin only, actions in words
+
+**What.** `GET /audit` and `/audit/export.csv` need `audit.view`, which is the super admin by default (PRD
+§2.2: the Audit Log is super-admin-only in the UI). The server turns each action code into the screen's
+words ("Approved day book · closing cash ₹3,08,150"). An unknown code still shows, as readable words, so
+nothing can be hidden. The export is itself audited.
+
+**Why server-side wording.** The CSV export, the screen and any future report then say exactly the same
+thing. New modules add their wording in one place (`audit-text.ts`), with a test that every worded action
+reads cleanly.

@@ -1,0 +1,65 @@
+# What's needed from you (the owner)
+
+Status on **23 Dec 2026**: backend modules 0–15 are built, tested (535 tests) and committed in `jsk-be`. Their
+screens are connected in `jsk-fe`, as **uncommitted** changes as you asked.
+
+This page lists what only you (or the society) can do or decide. Each item links to where the details live.
+
+---
+
+## A. Accounts and keys to get (then put them in `jsk-be/.env` on the server)
+
+| # | What | Where it's explained | Unblocks |
+|---|---|---|---|
+| A1 | **AWS**: one S3 bucket in Mumbai (`ap-south-1`), private, versioning on. Permission through an IAM role on the EC2 (or an access key until the EC2 exists). Put `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_REGION` (and the key pair only for an access key) in `.env`, then run `npm run storage:check` | [`AWS-SETUP.md`](AWS-SETUP.md) §1–2 | Uploads and report files in production (the code is ready; locally it uses S3Mock) |
+| A2 | **Brevo** (free plan): verify your domain (SPF / DKIM / DMARC); SMTP login → `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`; then `OTP_PROVIDER=email` | [`AWS-SETUP.md`](AWS-SETUP.md) §3, backend plan §2 | Real sign-in codes and notification emails (now Mailpit / mock code 123456) |
+| A3 | **Domain** for the app, e.g. `crm.<your-domain>` → `APP_URL`, `CORS_ORIGINS` | [`AWS-SETUP.md`](AWS-SETUP.md) §3 | Links in emails, HTTPS |
+| A4 | **EC2** (Mumbai) for the production Docker Compose | backend plan §3.5 | The production compose file, Caddy (HTTPS) and backups. That build is still to do on my side: TRACKER SKIP-INFRA-3 |
+| A5 | Generate the production **`FIELD_ENCRYPTION_KEY`** (`openssl rand -base64 32`) and **back it up** somewhere safe (password manager) | `.env.example` | Encryption of Aadhaar / PAN / bank numbers. Losing it makes them unreadable |
+| A6 | Later, only if members should get SMS: the society's **DLT registration** (sender header, templates) and an SMS provider | backend plan §2, TRACKER SKIP-NOTIF-1 | Receipts / EMI reminders / guarantor SMS (now: staff in-app + email, guarantors get printed letters) |
+
+## B. Decisions I took on your instruction (go with the suggested approaches); confirm or change
+
+All are written up with the reasons in [`DECISIONS.md`](DECISIONS.md):
+
+| Decision | In one line |
+|---|---|
+| DEC-01 | Business date = India calendar date; an approved day book **locks** that date; only today can be reopened (reason + code) |
+| DEC-02 … DEC-05 | One day book for the whole society; opening cash from the cash ledger; approval refused if entries arrived after the count; a past day can still be counted and approved |
+| DEC-06 … DEC-10 | Notifications through an outbox and a background worker; staff get in-app + email by their preferences; daily jobs (11 AM overdue scan with **automatic guarantor letters**, 6 PM branch cash summary if switched on, 7 PM summary) |
+| DEC-11 | Uploads go through the API into S3 (S3Mock locally), private bucket, KYC views audited |
+| DEC-12 | Reports as CSV, each file kept in S3 `exports/`, every export audited |
+| DEC-13 | Help-desk tickets are answered **inside the app by the super admin** (not a vendor desk) |
+| DEC-14, DEC-15 | Search with plain SQL scoped by permission; Audit Log for the super admin only |
+
+## C. Questions for the society (business rules)
+
+The backend works with my best guess for each. Every guess is an assumption in
+[`TRACKER.md`](TRACKER.md) §4 (**A1–A85**, marked ⚖). The ones from this round are A66–A85. These need an
+answer before go-live:
+
+| Question | Now | Tracker |
+|---|---|---|
+| Does each branch count its own cash at day end, or one count for the society? | One count for all branches | SKIP-DAY-1, A67 |
+| Who bears a cash shortage, and should it be booked as a voucher? | Recorded with a note only | SKIP-DAY-3, A69 |
+| Who gets which notification (approvers, overdue list, summaries)? | See A71–A75 | A71–A75 |
+| Are KYC and loan documents mandatory before saving, or can they come later? | Optional at the API, the screens ask | A76 |
+| Must the signed agreement be uploaded before a loan is issued? | Paper file accepted | SKIP-FILES-2 |
+| Letter formats for the sanction letter, payoff letter, guarantor letter and receipts (for generated PDFs) | Browser print | SKIP-FILES-1 |
+| TDS rules and Form 15G/H on deposit interest | Interest shown, TDS 0 | SKIP-REP-2 |
+| How the society's own expenses (salaries, rent) and year-end closing are recorded | Not in the system yet | SKIP-REP-3, SKIP-REP-4 |
+| Are help-desk tickets handled by the super admin (as built) or an outside vendor? | Super admin | A83, DEC-13 |
+| The older open questions (login identifier, branch scoping, loan eligibility formula, rates…) | As in PRD §14 | TRACKER §3 and §4 |
+
+## D. Repositories: your call
+
+| Item | State |
+|---|---|
+| `jsk-be` | All on `main`, one commit per module, **not pushed**. Tell me when to push (and where) |
+| `jsk-fe` | **113 files changed, uncommitted** on `main`, as you asked. Nothing committed or pushed. I'll stash them (`git stash push -u`) only when you say so |
+
+## E. Still to build (my side, no input needed unless noted)
+
+- Production Docker image, compose file, Caddy, database backups to S3 (needs the EC2: A4).
+- Generated PDFs, scheduled reports, member deactivation and account closure, interest posting, member
+  portal: listed in [`TRACKER.md`](TRACKER.md) §3 with what each is waiting for.

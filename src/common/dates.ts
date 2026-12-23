@@ -88,3 +88,16 @@ export function isRealDate(value: string): boolean {
   const dt = new Date(Date.UTC(y, m - 1, d));
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** "2026-11-12" → "Thu, 12 Nov 2026" (day book title, date pickers). */
+export function formatDayLabel(iso: IsoDate): string {
+  const [y, m, d] = parts(iso);
+  return `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}, ${formatDate(iso)}`;
+}
+
+/** The clock time of `instant` in `timeZone`: "10:02 AM". */
+export function formatTime(instant: Date, timeZone: string): string {
+  return formatDateTime(instant, timeZone).split(', ')[1];
+}

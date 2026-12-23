@@ -12,6 +12,7 @@ import { AccessModule } from './modules/access/access.module';
 import { AuditModule } from './modules/audit/audit.service';
 import { AuthModule } from './modules/auth/auth.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { DayBookModule } from './modules/daybook/daybook.module';
 import { AccountsModule } from './modules/accounts/accounts.module';
 import { CashModule } from './modules/cash/cash.module';
 import { LoansModule } from './modules/loans/loans.module';
@@ -56,6 +57,7 @@ import { HealthController } from './modules/health/health.controller';
     CashModule,
     LoansModule,
     AccountsModule,
+    DayBookModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_PIPE, useClass: ZodValidationPipe }],

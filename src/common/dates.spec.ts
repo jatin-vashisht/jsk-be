@@ -1,4 +1,4 @@
-import { addDays, addMonths, ageOn, dateInZone, daysBetween, formatDate, formatDateTime, isRealDate, monthStart, monthsBack } from './dates';
+import { addDays, addMonths, ageOn, dateInZone, daysBetween, formatDate, formatDateTime, formatDayLabel, formatTime, isRealDate, monthStart, monthsBack } from './dates';
 
 describe('business dates', () => {
   it('computes the calendar date in Asia/Kolkata, not the server zone', () => {
@@ -59,5 +59,15 @@ describe('formatDate / isRealDate / ageOn', () => {
     expect(ageOn('2008-11-12', '2026-11-12')).toBe(18);
     expect(ageOn('2008-11-13', '2026-11-12')).toBe(17);
     expect(ageOn('2008-12-01', '2026-11-12')).toBe(17);
+  });
+});
+
+describe('formatDayLabel / formatTime (day book)', () => {
+  it('names the weekday and the clock time in India', () => {
+    expect(formatDayLabel('2026-11-12')).toBe('Thu, 12 Nov 2026');
+    expect(formatDayLabel('2026-11-11')).toBe('Wed, 11 Nov 2026');
+    expect(formatDayLabel('2027-01-03')).toBe('Sun, 3 Jan 2027');
+    expect(formatTime(new Date('2026-11-12T04:32:00Z'), 'Asia/Kolkata')).toBe('10:02 AM');
+    expect(formatTime(new Date('2026-11-12T13:32:00Z'), 'Asia/Kolkata')).toBe('7:02 PM');
   });
 });

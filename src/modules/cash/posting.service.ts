@@ -5,6 +5,7 @@ import { AppError, Errors } from '../../common/errors';
 import { DB, type Db, type DbOrTx } from '../../db/db.module';
 import { accounts, type AccountProduct } from '../accounts/accounts.schema';
 import { AuditService } from '../audit/audit.service';
+import { DayLock } from '../daybook/day-lock';
 import { LimitUsage } from '../limits/limit-usage';
 import { members } from '../members/members.schema';
 import { branches } from '../settings/settings.schema';
@@ -89,6 +90,7 @@ export class PostingService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(LimitUsage) private readonly limits: LimitUsage,
+    @Inject(DayLock) private readonly dayLock: DayLock,
   ) {}
 
   /** The Loans module registers what to undo when an EMI is reversed. */
@@ -169,7 +171,9 @@ export class PostingService {
       if (done) return this.replay(tx, done);
     }
 
-    // Lock every member account this posting touches, in a fixed order (no deadlocks).
+    // A closed day takes no more entries (day book approved). Then lock every member account this
+    // posting touches, in a fixed order (no deadlocks).
+    await this.dayLock.assertOpen(tx, this.clock.today());
     const locked = await this.lockAccounts(tx, [req.accountId, req.sourceAccountId].filter((x): x is string => !!x));
     const account = req.accountId ? locked.get(req.accountId) : undefined;
     const source = req.sourceAccountId ? locked.get(req.sourceAccountId) : undefined;
@@ -255,6 +259,7 @@ export class PostingService {
       const [done] = await tx.select().from(transactions).where(eq(transactions.idempotencyKey, req.idempotencyKey)).limit(1);
       if (done) return this.replay(tx, done);
     }
+    await this.dayLock.assertOpen(tx, this.clock.today());
     const locked = await this.lockAccounts(tx, req.legs.map((l) => l.accountId).filter((x): x is string => !!x));
     const [member] = await tx.select({ status: members.status }).from(members).where(eq(members.id, req.memberId)).limit(1);
     if (member.status === 'deactivated' || member.status === 'rejected') throw closedMember();
@@ -333,6 +338,7 @@ export class PostingService {
    */
   async completePending(txnNo: string, narration: string, actor: PostingActor, meta: PostingMeta) {
     return this.db.transaction(async (tx) => {
+      await this.dayLock.assertOpen(tx, this.clock.today());
       const t = await this.lockPending(tx, txnNo);
       const locked = await this.lockAccounts(tx, [t.accountId!]);
       const account = locked.get(t.accountId!)!;
@@ -393,6 +399,7 @@ export class PostingService {
    */
   async reverse(txnNo: string, reason: string, actor: PostingActor, meta: PostingMeta) {
     return this.db.transaction(async (tx) => {
+      await this.dayLock.assertOpen(tx, this.clock.today()); // the reversal is posted today
       const [target] = await tx.select().from(transactions).where(eq(transactions.txnNo, txnNo)).for('update');
       if (!target) throw Errors.notFound('Transaction');
       const problem = reversalProblem(target);

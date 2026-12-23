@@ -103,6 +103,7 @@ src/
     accounts/      open SB/RD/FD, account details, Deposits screen, passbook (from the ledger)
     limits/        daily work limits: usage inside each posting, top-ups (approval code per batch), requests, history
     loans/         applications, guarantor checks and liens, approval, issue, EMIs, closure / foreclosure, repayments, guarantors, recovery
+    daybook/       day book (vouchers, cash position, totals by head), cash count → approval → day closed (DayLock in every posting), reopen
     health/
 drizzle/           SQL migrations
 test/              end-to-end tests + helpers (app, db reset, staff sign-in, data factories)

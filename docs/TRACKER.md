@@ -25,7 +25,7 @@ Work goes module by module. A module is **done** only when everything in the "De
 | 8 | **Cash**: transactions register (filters, KPIs, net, CSV), entry details with ledger lines, receipt reprint, countersign of large withdrawals (held → approve with code / decline), reversals (whole receipt, contra entries) + **step-up approval codes** bound to action, record, amount and person | ✅ | 12 endpoints. Notifications to approvers ⏭️ (module 12), EMI / loan / interest reversals ⏭️ |
 | 9 | **Daily work limits & top-ups**: each counted cash entry uses the poster's limit inside the posting (row-locked), largest single entry, enforcement switch; top-ups (one or many staff, approval code bound to the batch, daily maximum, branch managers when the rules allow), extra-limit requests (approve with any amount / decline), Daily Top-up screen data, history, your own limit, the cashier dashboard card | ✅ | 6 endpoints. Morning preparation job, warnings to the super admin, carry-forward and other reset times ⏭️ (module 12) |
 | 10 | **Loans**: new loan (draft / submit, borrower and guarantor checks, eligibility), block guarantor funds (liens), approve with a code / reject, issue (savings, NEFT or cash; fee and shares deducted; DSB voucher), register + KPIs + details, EMIs (penal → interest → principal, part payments), closure and foreclosure (liens released), EMI reversal, loan transactions + statement, Repayments, Guarantors register + notices, Recovery list | ✅ | 25 endpoints. Documents ⏭️ (module 13), messages and the overdue job ⏭️ (module 12), recovery map location ⏭️ (open) |
-| 11 | Day book / day end | ⬜ | Strict vs calendar business date is an open question |
+| 11 | **Day book / day end**: every voucher of a day (filters by branch, staff, head, cash only), cash position from the cash ledger, totals by head, CSV; the cashier's cash count (a difference needs a note), the super admin's approval with a code, which **locks the date** for every posting; reopen today's day with a reason and a code | ✅ | 5 endpoints. Business date = India calendar date + closed-day lock (**DEC-01**, `docs/DECISIONS.md`). Branch-level counts, denominations, cash short/excess vouchers ⏭️ |
 | 12 | Notifications (in-app, email; SMS later) + BullMQ worker | ⬜ | |
 | 13 | Files (S3 uploads, local S3 stand-in) | ⬜ | |
 | 14 | Reports & exports | ⬜ | |
@@ -91,6 +91,18 @@ Work goes module by module. A module is **done** only when everything in the "De
 Posting now answers `409 LIMIT_NOT_TOPPED_UP`, `LIMIT_EXCEEDED` (details: limit, used, left) or `LIMIT_SINGLE_ENTRY` for counted cash over the limit.
 
 Rules the PostingService enforces: account and membership open; money leaving an account ≤ balance − blocked; cash withdrawals ≤ the cash payout cap (₹20,000, a limit rule); withdrawals above the countersign threshold (₹50,000) are refused until countersign exists; non-cash needs a reference; one posting per idempotency key; two withdrawals at once can't overdraw (row locks).
+
+| 23 Dec 2026 | **Day book / day end (module 11)**: decision D12 taken (DEC-01: calendar date, approved day locked). Day book read model over transactions + the cash ledger (opening = cash ledger before the day; reversals under the head they undo; reversed entries flagged on their own day), count → approve (code bound to the counted amount; refused with `DAY_CHANGED` when entries arrived after the count) → reopen (today only, reason + code). `DayLock` checked first in every posting path (counter, fees, EMIs, loan payouts, countersign, reversal). Checked live on the dev DB: count → approve → posting refused → reopen → posting works | **482 passing** (9 new end-to-end, 5 new unit); day book files 99% of lines (the one uncovered line is a helper for module 12) |
+
+### Day book API (module 11)
+| Endpoint | Screen part (PRD) | Permission |
+|---|---|---|
+| `GET /day-book?date=&branch=&staff=&head=&cashOnly=` | Day book (§5.27): title and closed-by, cash cards (opening, receipts, payments, closing with counted / difference), entries, totals by head, sign-off (counted, approved, reopened), the date list (today + 30 days with status), filter options, what you can do (`can`) | `reports.view` |
+| `GET /day-book/export.csv` (same filters) | Excel button | `reports.view` |
+| `POST /day-book/:date/count {countedCashPaise, note?}` | Cash count (gap G10): again until approved; a difference needs a note (5+ characters); not for a future date | `reports.view` + `cash.post` |
+| `POST /day-book/:date/approve {challengeId, otp, note?}` | Approve (code: `POST /approvals/challenges {action: 'daybook.approve', recordId: '2026-11-12'}`, bound to the counted amount) → day closed | `superadmin` |
+| `POST /day-book/:date/reopen {challengeId, otp, reason}` | Reopen today's closed day (`daybook.reopen` code); the count is cleared | `superadmin` |
+| Every posting (changed) | `409 DAY_CLOSED` once the date's day book is approved | — |
 
 ### Loans API (module 10)
 | Endpoint | Screen part (PRD) | Permission |
@@ -232,7 +244,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | ~~SKIP-DASH-1~~ | ~~Cashier "Today's work limit" card~~ | **Done in module 9** (`workLimit`, `/limits/me`, `/limits/requests`) | — |
 | SKIP-DASH-2 | Cashier to-do list (KYC documents missing, passbook ready to print, overdue follow-up) | Needs member documents, passbook printing and recovery data | Modules 6, 7, 10 |
 | SKIP-DASH-3 | Branch-level dashboards (does a branch manager see only their branch?) | D16 / PRD §14 Q12 open. Society-wide figures for now; the cashier view is already branch-scoped | Answer to Q12 |
-| SKIP-DASH-4 | Business date from day-end close | "Today" is the calendar date in Asia/Kolkata until the Day book exists (D12 / Q18) | Module 11 + answer to Q18 |
+| ~~SKIP-DASH-4~~ | ~~Business date from day-end close~~ **Closed 23 Dec 2026 by DEC-01:** "today" is the India calendar date by decision; an approved day is locked | — | — |
 | ~~SKIP-DASH-5~~ | ~~Collection-efficiency target as a society setting~~ | **Done in module 5** (`targets.collectionTargetBp`; the frontend has no field for it yet) | — |
 | SKIP-INFRA-1 | S3 and a local S3 stand-in container | Not needed until uploads | Module 13 |
 | SKIP-INFRA-2 | BullMQ worker process and queues | Not needed until the first scheduled job | Module 12 |
@@ -255,12 +267,16 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-CASH-4 | Cheque clearing (`pending_clearance`: a cheque deposit counted only after it clears) | Not in the PRD flows; cheques post at once like the mock | Ask the society |
 | SKIP-CASH-5 | Branch scope on the register (everyone sees every branch) | Branch scoping is open (backend plan §4.4 ⚖) | Decision on branch scope |
 | SKIP-LIM-1 | Morning preparation at "Prepare the morning top-up at" (pre-filled from yesterday), the 90% warning and "limit used up / request" messages to the super admin, the SMS to staff after a top-up | Scheduled jobs and notifications. "Copy yesterday's limits" works on the screen (the data is in `/limits/today`) | Module 12 |
-| SKIP-LIM-2 | "Unused limit carries forward" and the 9 PM / 6 AM reset times: limits are per India calendar day (midnight) | Needs the business-date rules of the day book | Module 11 |
+| SKIP-LIM-2 | "Unused limit carries forward" and the 9 PM / 6 AM reset times: limits are per India calendar day (midnight) | DEC-01 keeps the calendar date, so this is now only a limits feature (a limit "day" that doesn't match the calendar day) | When the society asks for it |
 | SKIP-LIM-3 | Demo data has no limits or top-ups (every cashier starts "not topped up" until the super admin tops up) | The demo's transactions would need matching usage per person per day | Only if wanted for demos |
 | SKIP-DEP-3 | Interest posting (savings quarterly, RD/FD), RD auto-debit from savings, compulsory deposit auto-debit on the 10th, FD maturity (renew / pay out) | Scheduled jobs (BullMQ) | Module 12 |
 | SKIP-DEP-4 | Daily work limits when posting cash (used + amount ≤ limit, largest single entry) | Daily limits module | Module 9 |
 | SKIP-DEP-5 | Closing an account / closure requests. (Liens as records: **done in module 10**, `account_liens`) | Deactivation settlement | Later |
-| SKIP-DEP-6 | Business date from the day book (postings use today's India date) | Day book | Module 11 (= SKIP-DASH-4) |
+| ~~SKIP-DEP-6~~ | ~~Business date from the day book~~ **Closed 23 Dec 2026 by DEC-01** (postings use today's India date; closed days are locked) | — | — |
+| SKIP-DAY-1 | Day book and cash count **per branch** (one book and one count for the whole society now; branch is a filter) | One sign-off in the UI; branch scoping (D16) is open | Answer to D16 / "does each branch count its own cash?" |
+| SKIP-DAY-2 | Note-wise cash count (denominations ₹500 × n …) | No field in the UI | A design for it |
+| SKIP-DAY-3 | Booking a count difference as a "cash short / excess" voucher (the difference is recorded with a note only) | Needs the society's accounting rule (who bears a shortage) | Ask the society / CA |
+| SKIP-DAY-4 | Holiday calendar (which dates are working days) | Not needed with DEC-01: a day without entries simply has nothing to count | Only if strict business dates come back |
 | ~~SKIP-MEM-1~~ | ~~Collecting the registration fees~~ | **Done in module 7** (`POST /members/:memberNo/fees`). Whether a savings account also opens at registration is still PRD §14 Q4 (it can be opened any time with `POST /accounts`) | — |
 | SKIP-MEM-2 | Document uploads at registration (photo, signature, Aadhaar, PAN) and the signed closure request | Needs uploads | Module 13 |
 | SKIP-MEM-3 | Deactivation itself: settlement with interest, payout (NEFT/cash ≤ ₹20,000), closing accounts, super admin OTP. Only the checks exist | Needs deposits interest, posting and approval OTP | Modules 7–8 + SKIP-AUTH-6 |
@@ -348,6 +364,11 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | A62 | ⚖ Issue needs `loans.view` + `cash.post`. Processing fee **1% (at least ₹250)** and **5 shares** bought from the loan; both come off the payout. Cash payouts stay within the ₹20,000 payout cap and use the daily limit; vouchers are `DSB-2026-27-000001` | Issue loan |
 | A63 | ⚖ EMI day is the 5th, 10th or 15th; the **first EMI is on that day of the next month** (a loan issued on 12 Nov pays first on 5 Dec, with a full month's interest); reducing-balance EMI from the scheme rate (`emi.ts`) | Schedule |
 | A64 | ⚖ A payment pays **penal, then interest, then principal, oldest instalment first**; penal is **2% a month by the day** on what is overdue, charged when collected (not accrued). No foreclosure charge (₹0: the PRD shows "none after 6 EMIs" but never the charge before that). A loan is **overdue** from the day after a due date and **NPA after 30 days**. Interest to date on a foreclosure is by the day (30-day month) since the last due date | EMIs, foreclosure |
+| A66 | ⚖ Business date = **India calendar date**; once the day book is approved, the date is **closed**: no posting of any kind (`DAY_CLOSED`) until the super admin **reopens** it with a reason and a code, and only **today** can be reopened (DEC-01) | Every posting, day end |
+| A67 | ⚖ **One day book per date for the whole society** (all branches), one cash count, one approval (DEC-02) | Day book |
+| A68 | ⚖ The day book lists entries that moved money: completed ones, and ones reversed later (flagged "reversed"); the reversal is a payment/receipt on the day it was posted, under the head of what it undid. Held withdrawals appear on the day they are countersigned | Day book |
+| A69 | ⚖ **Opening cash** = cash ledger balance at the start of the day; **expected closing** = opening + cash in − cash out (UPI / NEFT / transfers are in the receipts and payments totals, not in cash). A count that doesn't match needs a note; it isn't booked as a voucher (DEC-03) | Cash cards, sign-off |
+| A70 | ⚖ Counting: `reports.view` + `cash.post` (cashiers, accountants, branch managers, loan officers), again until approved, also for a past day that isn't closed; approving and reopening: **super admin** with a code (the super admin may approve their own count). Approval is refused if entries arrived after the count (DEC-04, DEC-05) | Permissions, day end |
 | A65 | Collecting EMIs and foreclosing need `repayments.create` + `cash.post` (cashiers, accountants, loan officers, recovery agents, branch managers, super admin); "Notify all" guarantors needs `loans.edit`; the Recovery list needs `repayments.view` | Permissions |
 | A55 | Branch managers (when allowed) top up staff of their own branch, never themselves, up to the "branch manager cap" in total per day; the daily maximum per person still applies | Daily limits |
 
@@ -406,6 +427,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | Approval codes are a small registry (`ApprovalsService.register(action, {permission, describe})`) | The module that owns the record decides who may approve it and what the code says; loans, top-ups and day end add their actions without touching the approvals code |
 | Loan health, overdue days and penal are computed from the schedule on each read (no stored "overdue"/"NPA" flag, no nightly job yet) | One source of truth; nothing to drift until the module 12 job exists |
 | Loan EMIs and disbursals go through `PostingService.postLoan` with explicit ledger legs; modules hook reversals with `posting.onReverse(type, hook)` | The PostingService stays the only way money moves, and the loans module puts its schedule back inside the same reversal transaction |
+| Day-end lock as a row lock on `day_books` (share lock in every posting, update lock in the approval) | No posting can slip in between the approval's check and its commit, and postings don't block each other |
 | Held withdrawals have no journal entry until countersigned | The ledger only ever holds money that moved; "held" is the pending rows, subtracted from what is available |
 
 ---

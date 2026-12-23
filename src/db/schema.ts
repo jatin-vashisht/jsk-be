@@ -13,3 +13,4 @@ export * from '../modules/loans/loans.schema';
 export * from '../modules/cash/cash.schema';
 export * from '../modules/daybook/daybook.schema';
 export * from '../modules/notifications/notifications.schema';
+export * from '../modules/files/files.schema';

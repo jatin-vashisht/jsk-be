@@ -7,6 +7,7 @@ import { ENV, type Env } from './config/env';
 import { DbModule } from './db/db.module';
 import { MailModule } from './infra/mail/mailer';
 import { QueueModule } from './infra/queue/queue';
+import { StorageModule } from './infra/storage/storage';
 import { RedisModule } from './infra/redis/redis.module';
 import { CryptoModule } from './common/crypto.module';
 import { AccessModule } from './modules/access/access.module';
@@ -14,6 +15,7 @@ import { AuditModule } from './modules/audit/audit.service';
 import { AuthModule } from './modules/auth/auth.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { DayBookModule } from './modules/daybook/daybook.module';
+import { FilesModule } from './modules/files/files.module';
 import { AccountsModule } from './modules/accounts/accounts.module';
 import { CashModule } from './modules/cash/cash.module';
 import { LoansModule } from './modules/loans/loans.module';
@@ -49,6 +51,7 @@ import { HealthController } from './modules/health/health.controller';
     RedisModule,
     MailModule,
     QueueModule,
+    StorageModule,
     NotifyModule,
     CryptoModule,
     AuditModule,
@@ -64,6 +67,7 @@ import { HealthController } from './modules/health/health.controller';
     AccountsModule,
     DayBookModule,
     NotificationsModule,
+    FilesModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_PIPE, useClass: ZodValidationPipe }],

@@ -58,6 +58,10 @@ export const registerMemberSchema = z.object({
   bankAccount: accountNo.describe('For loan disbursals and deposit payouts; stored encrypted'),
   ifsc,
   bankName: optionalText(100),
+  documents: z
+    .object({ photo: z.uuid().optional(), signature: z.uuid().optional(), aadhaar: z.uuid().optional(), pan: z.uuid().optional() })
+    .optional()
+    .describe('Ids from POST /files (uploaded on this form, not attached yet): attached to the new member'),
   declaration: z.literal(true, { error: 'Confirm the declaration to continue' }).describe('"I have verified the original KYC documents and the applicant\'s details are correct"'),
 });
 export class RegisterMemberDto extends createZodDto(registerMemberSchema) {}
@@ -185,6 +189,7 @@ export class MemberFormOptionsDto extends createZodDto(
 export const profileSchema = z.object({
   id: z.uuid(),
   memberNo: z.string(),
+  photoUrl: z.string().nullable().describe('The current passport photo (GET it), or null'),
   fullName: z.string(),
   guardianName: z.string().nullable(),
   dateOfBirth: z.string().nullable(),

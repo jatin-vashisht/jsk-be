@@ -66,14 +66,34 @@ export const envSchema = z
     // API runs with false and a separate container runs `node dist/worker.js` (always on).
     WORKER_ENABLED: bool.default(false),
     QUEUE_PREFIX: z.string().regex(/^[a-z0-9_-]+$/, 'lowercase letters, digits, - or _').default('jsk'),
+
+    // File storage (uploads, report exports): docs/AWS-SETUP.md. s3 = Amazon S3, or S3Mock locally.
+    STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+    STORAGE_LOCAL_DIR: z.string().default('./storage'), // local driver only
+    S3_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/, 'must be a valid S3 bucket name').optional(),
+    S3_REGION: z.string().default('ap-south-1'),
+    S3_ENDPOINT: z.string().url('must be a URL like http://localhost:9090').optional(), // empty for AWS; S3Mock/other S3-compatible servers only
+    S3_FORCE_PATH_STYLE: bool.default(false), // true for S3Mock
+    // Empty = the AWS default credential chain (the EC2 instance role in production: no keys on disk).
+    S3_ACCESS_KEY_ID: z.string().optional(),
+    S3_SECRET_ACCESS_KEY: z.string().optional(),
   })
   .superRefine((env, ctx) => {
+    if (env.STORAGE_DRIVER === 's3' && !env.S3_BUCKET) {
+      ctx.addIssue({ code: 'custom', path: ['S3_BUCKET'], message: 'is required when STORAGE_DRIVER=s3' });
+    }
+    if (!!env.S3_ACCESS_KEY_ID !== !!env.S3_SECRET_ACCESS_KEY) {
+      ctx.addIssue({ code: 'custom', path: ['S3_SECRET_ACCESS_KEY'], message: 'set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or neither (instance role)' });
+    }
     if (env.NODE_ENV === 'production') {
       if (env.OTP_PROVIDER === 'mock') {
         ctx.addIssue({ code: 'custom', path: ['OTP_PROVIDER'], message: 'the mock OTP (always the same code) is not allowed in production' });
       }
       if (!env.COOKIE_SECURE) {
         ctx.addIssue({ code: 'custom', path: ['COOKIE_SECURE'], message: 'must be true in production (HTTPS only)' });
+      }
+      if (env.STORAGE_DRIVER === 'local') {
+        ctx.addIssue({ code: 'custom', path: ['STORAGE_DRIVER'], message: 'local file storage is for development; use s3 in production (docs/AWS-SETUP.md)' });
       }
       if (env.FIELD_ENCRYPTION_KEY === DEV_FIELD_KEY) {
         ctx.addIssue({ code: 'custom', path: ['FIELD_ENCRYPTION_KEY'], message: 'the development key is public; generate a new one for production' });

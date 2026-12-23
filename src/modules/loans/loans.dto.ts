@@ -16,6 +16,10 @@ export class ApplyDto extends createZodDto(
     emiDay: z.union([z.literal(5), z.literal(10), z.literal(15)], { error: 'Pick the 5th, 10th or 15th' }).optional(),
     guarantors: z.array(z.string().trim().toUpperCase()).max(5).optional().describe('Member IDs'),
     submit: z.boolean().default(false).describe('false = save draft (only the borrower needed); true = check everything and send for guarantor funds'),
+    documents: z
+      .object({ applicationForm: z.uuid().optional(), incomeProof: z.array(z.uuid()).max(5).optional() })
+      .optional()
+      .describe('Ids from POST /files uploaded on this form: attached to the loan (income proofs are added to any already there)'),
   }),
 ) {}
 

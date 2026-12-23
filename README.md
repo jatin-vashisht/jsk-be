@@ -88,7 +88,7 @@ src/
   config/          env schema (zod) — the only place settings are read
   common/          clock (business dates), dates, ids (UUID v7), money (rupees, audit diffs), csv, states, errors, auth decorators
   db/              Drizzle setup, migrator, seed (reference data, test staff, demo data)
-  infra/           redis, mail (SMTP), queue (BullMQ: one queue, job schedulers, the worker)
+  infra/           redis, mail (SMTP), queue (BullMQ: one queue, job schedulers, the worker), storage (S3 / S3Mock / local folder)
   modules/
     access/        roles, permission keys, role defaults, effective permissions
     auth/          staff login, OTP (mock/email), sessions, guards, known devices + new-device alerts
@@ -106,10 +106,11 @@ src/
     loans/         applications, guarantor checks and liens, approval, issue, EMIs, closure / foreclosure, repayments, guarantors, recovery
     daybook/       day book (vouchers, cash position, totals by head), cash count → approval → day closed (DayLock in every posting), reopen
     notifications/ outbox (Notify.emit in the same transaction), dispatcher → in-app bell + email per preferences, daily jobs (overdue scan + letters, summaries)
+    files/         uploads through the API (size + real type), member / loan / staff documents, link-on-save, KYC view audit, clean-up
     health/
 drizzle/           SQL migrations
 test/              end-to-end tests + helpers (app, db reset, staff sign-in, data factories)
-docker-compose.yml Postgres, Redis, Mailpit
+docker-compose.yml Postgres, Redis, Mailpit, S3Mock (local S3)
 ```
 
 ## API conventions

@@ -14,6 +14,7 @@ import { roles } from '../access/access.schema';
 import { AccessService } from '../access/access.service';
 import { matrixFrom, overridesFor, PERMISSION_MODULES, ROLE_DEFAULTS, ROLES, type PermissionMatrix, type RoleCode } from '../access/permissions';
 import { AuditService } from '../audit/audit.service';
+import { FilesService } from '../files/files.service';
 import { sessions } from '../auth/auth.schema';
 import { describeDevice } from '../auth/device';
 import { hashPassword } from '../auth/password';
@@ -49,6 +50,7 @@ export class StaffService {
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(FilesService) private readonly files: FilesService,
   ) {}
 
   // ── Form options ───────────────────────────────────────────────────────────────────────────
@@ -356,11 +358,15 @@ export class StaffService {
           module: 'staff',
           actor: this.actor(actor),
           record: { type: 'staff', id: no },
-          after: this.auditView({ ...input, aadhaar: undefined, pan: input.pan ? 'set' : null }),
+          after: this.auditView({ ...input, documents: undefined, aadhaar: undefined, pan: input.pan ? 'set' : null }),
           request: meta,
         },
         tx,
       );
+      if (input.documents) {
+        const d = input.documents;
+        await this.files.link(tx, { staff_photo: d.photo, staff_aadhaar: d.aadhaar, staff_pan: d.pan }, { type: 'staff', id: row.id, no }, actor);
+      }
       return no;
     });
 

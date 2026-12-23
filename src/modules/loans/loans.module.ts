@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { FilesModule } from '../files/files.module';
 import { AccountsModule } from '../accounts/accounts.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
 import { CashModule } from '../cash/cash.module';
@@ -11,7 +12,7 @@ import { LoansService } from './loans.service';
 
 /** Loans (module 10): application, guarantors and liens, approval, issue, EMIs to closure, repayments, guarantors, recovery. */
 @Module({
-  imports: [CashModule, AccountsModule, ApprovalsModule],
+  imports: [CashModule, AccountsModule, ApprovalsModule, FilesModule],
   controllers: [LoansController, RepaymentsController, GuarantorsController, RecoveryController],
   providers: [LoansService, LoansReadService, LoanServicingService, LoanListsService],
   exports: [LoansService, LoanListsService],

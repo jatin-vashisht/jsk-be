@@ -11,6 +11,7 @@ import { INDIAN_STATES } from '../../common/states';
 import { DB, type Db, type DbOrTx } from '../../db/db.module';
 import { AccountsService } from '../accounts/accounts.service';
 import { AuditService } from '../audit/audit.service';
+import { FilesService } from '../files/files.service';
 import { Notify } from '../notifications/notify';
 import { PostingService, type PostingMeta } from '../cash/posting.service';
 import { assertMayHandle, postingActor } from '../cash/receipt';
@@ -52,6 +53,7 @@ export class MembersService {
     @Inject(AccountsService) private readonly accountsService: AccountsService,
     @Inject(PostingService) private readonly posting: PostingService,
     @Inject(Notify) private readonly notify: Notify,
+    @Inject(FilesService) private readonly files: FilesService,
   ) {}
 
   private actor(a: AuthContext) {
@@ -162,6 +164,10 @@ export class MembersService {
         },
         tx,
       );
+      if (input.documents) {
+        const d = input.documents;
+        await this.files.link(tx, { member_photo: d.photo, member_signature: d.signature, member_aadhaar: d.aadhaar, member_pan: d.pan }, { type: 'member', id: m.id, no }, actor);
+      }
       await this.notify.emit(tx, { type: 'member.registered', memberNo: no, memberName: input.fullName, byName: actor.staff.fullName });
       return no;
     });
@@ -418,6 +424,7 @@ export class MembersService {
     return {
       id: m.id,
       memberNo: m.memberNo,
+      photoUrl: await this.files.photoUrl('member', m.id, 'member_photo'),
       fullName: m.fullName,
       guardianName: m.fatherSpouseName,
       dateOfBirth: m.dateOfBirth,

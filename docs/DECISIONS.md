@@ -22,6 +22,7 @@ Where a choice depends on a business rule, it is also an assumption (A…) so th
 | DEC-08 | Daily job timing | "Once a day, after its time" with catch-up (`job_runs`), checked every minute | Decided 23 Dec 2026 |
 | DEC-09 | Channels for staff and members | Staff: in-app + email (per preferences). Members/guarantors: printed letters; SMS only after DLT | Decided 23 Dec 2026 |
 | DEC-10 | Guarantor 30-day alert | Automatic printed-letter notices from the daily scan (Society switch, on by default) | Decided 23 Dec 2026 |
+| DEC-11 | File storage and uploads | Through the API into S3 (S3Mock locally); one private bucket; pending uploads attached when the form is saved | Decided 23 Dec 2026 |
 
 ---
 
@@ -165,3 +166,51 @@ once each time it falls behind (`loan_overdue_alerts`).
 **Why.** The setting exists in Society settings and the PRD lists the job (§6.10). The letter is the only
 channel available without DLT. The office prints the letters from the Guarantors screen, as it does today.
 SMS to guarantors is added once DLT exists (SKIP-LOAN-2).
+
+## DEC-11 · Files: upload through the API, stored in S3 (S3Mock locally), attached when the form is saved
+
+The owner asked for this to be ready for S3 now, with the AWS values added to `.env` later. What to create
+in AWS and where each value goes: [`AWS-SETUP.md`](AWS-SETUP.md).
+
+**What.**
+- `POST /files` (multipart) checks the purpose, the size and the file's **first bytes** (a real PDF / JPG /
+  PNG, whatever the name or the browser says), then stores it through `FileStorage` and records a
+  `files` row.
+- Files are viewed through `GET /files/:id/content`, after a permission check. Every view of an Aadhaar or
+  PAN copy is audited.
+- Two storage drivers behind one interface:
+  - `s3`: AWS SDK v3. It works with Amazon S3 and with any S3-compatible server.
+  - `local`: a folder, for running without Docker. Refused in production.
+- Locally, `docker compose` runs **S3Mock** on port 9090, so development uses the same S3 code path as
+  production.
+
+**Options considered.**
+1. *Presigned POST straight to S3* (the plan's first idea, §7): the browser uploads to S3 and the API checks
+   the file afterwards.
+2. *Through the API* (chosen).
+
+**Why through the API.**
+- Nothing is stored before it is checked. With presigned uploads a bad file sits in the bucket until the
+  "complete" call, and needs a clean-up.
+- No CORS rules on the bucket and no browser ever talks to S3. The bucket stays fully private (Block
+  Public Access on) and is only reachable by the app's IAM role or key.
+- The same flow works with the local driver, so tests and Docker-less development need no S3.
+- The files are small (2–5 MB, staff only) and few (hundreds a month), so carrying the bytes through the
+  EC2 instance costs nothing noticeable.
+- One place checks permissions and writes the audit log.
+
+**Why S3Mock, not MinIO.** MinIO stopped publishing its community images (Docker Hub and quay.io both
+refuse the pull as of Dec 2026). Adobe S3Mock is maintained, small (about 180 MB RAM), and implements the
+calls we use: Put, Get, Delete, HeadBucket.
+
+**Forms before the record exists** (Register member, New loan, Add staff). Files uploaded there are
+`pending`. The form sends their ids in `documents`, and the record is created and the files are attached
+in **one transaction**. Only the person who uploaded a file can attach it. An hourly job deletes pending
+uploads older than 24 h, so abandoned forms leave nothing behind.
+
+**History.** A new upload for a single-file purpose (photo, Aadhaar, agreement…) marks the old one
+`replaced`; it is not deleted. Removing a file marks it `deleted` and keeps the bytes. Only a pending file
+that was never attached is deleted for good. The bucket's versioning (AWS-SETUP.md) is a second safety net.
+
+**Storage keys** are `kyc/`, `loans/`, `staff/` or `exports/`, then `YYYY/MM/<file id>.<ext>`. They never
+contain a name or an ID number, so the bucket listing reveals nothing (backend plan §7).

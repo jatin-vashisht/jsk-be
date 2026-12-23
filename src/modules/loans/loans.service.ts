@@ -9,6 +9,7 @@ import { AccountsService } from '../accounts/accounts.service';
 import { accounts } from '../accounts/accounts.schema';
 import { ApprovalsService } from '../approvals/approvals.service';
 import { AuditService } from '../audit/audit.service';
+import { FilesService } from '../files/files.service';
 import { Notify } from '../notifications/notify';
 import { PostingService, type PostingMeta } from '../cash/posting.service';
 import { postingActor } from '../cash/receipt';
@@ -28,7 +29,17 @@ const DEPOSIT_PRODUCTS = ['SB', 'CD', 'RD', 'FD'] as const;
 type Member = typeof members.$inferSelect;
 type Loan = typeof loans.$inferSelect;
 type Scheme = typeof loanSchemes.$inferSelect;
-export type ApplyInput = { memberNo: string; schemeCode?: string; purpose?: string; amountPaise?: number; tenureMonths?: number; emiDay?: number; guarantors?: string[]; submit: boolean };
+export type ApplyInput = {
+  memberNo: string;
+  schemeCode?: string;
+  purpose?: string;
+  amountPaise?: number;
+  tenureMonths?: number;
+  emiDay?: number;
+  guarantors?: string[];
+  submit: boolean;
+  documents?: { applicationForm?: string; incomeProof?: string[] };
+};
 
 const n = (v: unknown) => Number(v ?? 0);
 export const ratePct = (bp: number) => `${(bp / 100).toFixed(2).replace(/\.?0+$/, '')}%`;
@@ -50,6 +61,7 @@ export class LoansService implements OnModuleInit {
     @Inject(AccountsService) private readonly accountsService: AccountsService,
     @Inject(ApprovalsService) private readonly approvals: ApprovalsService,
     @Inject(Notify) private readonly notify: Notify,
+    @Inject(FilesService) private readonly files: FilesService,
   ) {}
 
   onModuleInit() {
@@ -210,6 +222,7 @@ export class LoansService implements OnModuleInit {
         .values({ loanNo: no, memberId: m.id, branchId: m.branchId, appliedOn: this.clock.today(), createdByStaffId: auth.staff.id, ...plan.values })
         .returning();
       await this.saveGuarantors(tx, loan.id, plan.guarantors, plan.values.principalPaise);
+      await this.linkDocuments(tx, input, { type: 'loan', id: loan.id, no }, auth);
       await this.audit.record(this.auditOf(input.submit ? 'loan.applied' : 'loan.draft_saved', no, auth, meta, { amountPaise: loan.principalPaise, scheme: plan.scheme.code }), tx);
       return no;
     });
@@ -227,9 +240,16 @@ export class LoansService implements OnModuleInit {
       await tx.update(loans).set({ memberId: m.id, branchId: m.branchId, ...plan.values }).where(eq(loans.id, loan.id));
       await tx.delete(loanGuarantors).where(eq(loanGuarantors.loanId, loan.id));
       await this.saveGuarantors(tx, loan.id, plan.guarantors, plan.values.principalPaise);
+      await this.linkDocuments(tx, input, { type: 'loan', id: loan.id, no: loan.loanNo }, auth);
       await this.audit.record(this.auditOf(input.submit ? 'loan.applied' : 'loan.draft_saved', loan.loanNo, auth, meta, { amountPaise: plan.values.principalPaise, scheme: plan.scheme.code }), tx);
     });
     return this.view(loan.loanNo);
+  }
+
+  /** Files uploaded on the New loan form (module 13) become the loan's documents. */
+  private async linkDocuments(tx: DbOrTx, input: ApplyInput, owner: { type: 'loan'; id: string; no: string }, auth: AuthContext) {
+    const d = input.documents;
+    if (d) await this.files.link(tx, { loan_application: d.applicationForm, loan_income_proof: d.incomeProof }, owner, auth);
   }
 
   private runningLoanError(m: Member, loanNo: string) {

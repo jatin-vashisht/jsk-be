@@ -63,6 +63,10 @@ export const createStaffSchema = z
     canRequestMore: fields.canRequestMore.default(true),
     counterLabel: fields.counterLabel.optional(),
     draftId: z.uuid().optional().describe('Finishing a saved draft deletes it'),
+    documents: z
+      .object({ photo: z.uuid().optional(), aadhaar: z.uuid().optional(), pan: z.uuid().optional() })
+      .optional()
+      .describe('Ids from POST /files uploaded on this form (staff photo, Aadhaar and PAN copies)'),
   })
   .superRefine(limitRules);
 export class CreateStaffDto extends createZodDto(createStaffSchema) {}

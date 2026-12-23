@@ -12,6 +12,7 @@
     "build": "nest build",
     "start": "node dist/main.js",
     "worker": "node dist/worker.js",
+    "storage:check": "tsx src/scripts/storage-check.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -24,6 +25,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1196.0",
     "@nestjs/common": "^11.2.12",
     "@nestjs/core": "^11.2.12",
     "@nestjs/platform-express": "^11.2.12",

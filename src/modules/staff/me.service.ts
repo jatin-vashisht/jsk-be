@@ -10,6 +10,7 @@ import { DB, type Db } from '../../db/db.module';
 import { Mailer } from '../../infra/mail/mailer';
 import { roles } from '../access/access.schema';
 import { AuditService } from '../audit/audit.service';
+import { FilesService } from '../files/files.service';
 import { describeDevice } from '../auth/device';
 import { SessionService } from '../auth/session.service';
 import { branches } from '../settings/settings.schema';
@@ -46,6 +47,7 @@ export class MeService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(SocietyPolicy) private readonly policy: SocietyPolicy,
+    @Inject(FilesService) private readonly files: FilesService,
   ) {}
 
   private actor(a: AuthContext) {
@@ -93,7 +95,7 @@ export class MeService {
       joiningDate: r.joiningDate,
       language: r.language,
       startPage: r.startPage,
-      photoUrl: null,
+      photoUrl: await this.files.photoUrl('staff', auth.staff.id, 'profile_photo'),
       options: { language: LANGUAGES, startPage: startPagesFor(auth.permissions) },
     };
   }

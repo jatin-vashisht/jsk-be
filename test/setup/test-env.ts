@@ -20,5 +20,8 @@ export function applyTestEnv() {
     // Tests run jobs by calling the services; no background worker inside the test app.
     WORKER_ENABLED: 'false',
     QUEUE_PREFIX: 'jsk-test',
+    // Files go to a throw-away folder in tests (files.test.ts also runs the S3 driver against S3Mock).
+    STORAGE_DRIVER: 'local',
+    STORAGE_LOCAL_DIR: `${process.env.TEMP ?? process.env.TMPDIR ?? '/tmp'}/jsk-test-storage`,
   });
 }

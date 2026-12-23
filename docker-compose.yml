@@ -55,6 +55,29 @@ services:
       timeout: 5s
       retries: 20
 
+  # Local stand-in for Amazon S3 (uploads, report exports), so the S3 code path runs locally too.
+  # API on http://localhost:9090 (path-style). Production: no container; STORAGE_DRIVER=s3 points
+  # at the real bucket (docs/AWS-SETUP.md). The image is Adobe S3Mock (MinIO no longer publishes images).
+  s3mock:
+    image: adobe/s3mock:latest
+    restart: unless-stopped
+    user: "0:0"   # writes its files to the named volume below
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: ${S3_BUCKET:-jsk-crm-dev-files},jsk-crm-test-files
+      COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT: "true"
+      COM_ADOBE_TESTING_S3MOCK_STORE_ROOT: /s3data
+      JAVA_TOOL_OPTIONS: -Xmx192m
+    ports:
+      - "${S3MOCK_PORT:-9090}:9090"
+    volumes:
+      - s3data:/s3data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/favicon.ico >/dev/null 2>&1 || curl -fs http://localhost:9090/ >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
 volumes:
   pgdata:
   redisdata:
+  s3data:

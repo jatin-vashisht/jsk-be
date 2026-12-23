@@ -42,7 +42,7 @@ export class MyProfileDto extends createZodDto(
     joiningDate: z.string().nullable(),
     language: z.string(),
     startPage: z.string(),
-    photoUrl: z.string().nullable().describe('Always null until uploads exist (Files module)'),
+    photoUrl: z.string().nullable().describe('Your profile photo (upload: POST /files {purpose: profile_photo, owner: me}; remove: DELETE /files/:id)'),
     options: z.object({ language: z.array(option.extend({ available: z.boolean() })), startPage: z.array(option) }),
   }),
 ) {}

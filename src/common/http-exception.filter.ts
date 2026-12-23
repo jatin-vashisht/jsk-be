@@ -41,6 +41,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
     }
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
+      // Upload over the size limit (multer, before our checks run).
+      if (status === HttpStatus.PAYLOAD_TOO_LARGE) return { status, body: { code: 'FILE_TOO_LARGE', message: 'The file is larger than 5 MB.' } };
       const response = exception.getResponse();
       if (typeof response === 'object' && response && 'code' in response && 'message' in response) {
         return { status, body: response as ErrorBody };

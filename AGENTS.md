@@ -1,7 +1,7 @@
 # AGENTS.md: jsk-be (backend)
 
-NestJS 11 modular monolith for the JSK Society CRM. Product/flows: `../docs/PRD.md`; architecture
-and decisions: `../docs/backend-plan.md`; **progress, skipped items, assumptions: `docs/TRACKER.md`**.
+NestJS 11 modular monolith for the JSK Society CRM. Product/flows: the PRD; architecture
+and decisions: the backend plan (both kept outside this repository, in the project's `docs/` folder); **progress, skipped items, assumptions: `docs/TRACKER.md`**.
 
 ## How we work
 - **Test-driven.** Write the test first (unit `src/**/*.spec.ts`, end-to-end `test/**/*.test.ts`), see it

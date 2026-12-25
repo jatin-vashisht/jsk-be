@@ -1,8 +1,8 @@
 # Build tracker: what's done, what's skipped, what we assumed
 
 Living record for the backend build. **Update it at the end of every module.**
-Sources of truth for scope: [`../../docs/PRD.md`](../../docs/PRD.md) (screens, flows, open questions §14) and
-[`../../docs/backend-plan.md`](../../docs/backend-plan.md) (architecture, decisions §13).
+Sources of truth for scope: the PRD (screens, flows, open questions §14) and the backend plan
+(architecture, decisions §13). Both are kept outside this repository.
 
 Legend: ✅ done and tested · 🟡 partly done · ⏭️ skipped for now (see the Skipped list) · 🔜 next up · ⬜ not started
 

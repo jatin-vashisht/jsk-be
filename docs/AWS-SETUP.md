@@ -5,7 +5,7 @@ same code talks to **S3Mock**, a local stand-in from `docker compose`, the same 
 Brevo. Moving to AWS is **only a change to `jsk-be/.env` on the server**. No code changes.
 
 Decision record: [`DECISIONS.md`](DECISIONS.md) DEC-11 (storage design) and DEC-12 (report files).
-Plan background: [`../../docs/backend-plan.md`](../../docs/backend-plan.md) §7.
+Plan background: backend plan §7 (kept outside this repository).
 
 ---
 

@@ -1,7 +1,7 @@
 # Decisions log: what we decided and why
 
 Each decision has the choice, the alternatives considered and the reason.
-Earlier decisions are in [`../../docs/backend-plan.md`](../../docs/backend-plan.md) §13 (D1–D19) and in the
+Earlier decisions are in the backend plan §13 (D1–D19, kept outside this repository) and in the
 "Tech decisions" table of [`TRACKER.md`](TRACKER.md). Business rules guessed while building (to confirm with the
 society) are the assumptions (A…) in TRACKER §4.
 

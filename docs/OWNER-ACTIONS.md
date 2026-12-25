@@ -51,12 +51,14 @@ answer before go-live:
 | Are help-desk tickets handled by the super admin (as built) or an outside vendor? | Super admin | A83, DEC-13 |
 | The older open questions (login identifier, branch scoping, loan eligibility formula, rates…) | As in PRD §14 | TRACKER §3 and §4 |
 
-## D. Repositories: your call
+## D. Repositories
 
 | Item | State |
 |---|---|
-| `jsk-be` | All on `main`, one commit per module, **not pushed**. Tell me when to push (and where) |
-| `jsk-fe` | **113 files changed, uncommitted** on `main`, as you asked. Nothing committed or pushed. I'll stash them (`git stash push -u`) only when you say so |
+| `jsk-be` | **Public** at [github.com/jatin-vashisht/jsk-be](https://github.com/jatin-vashisht/jsk-be), branch `main` (one commit per module). The README has the full local setup, checked from a clean clone |
+| `jsk-fe` | Committed on branch **`backend-integration`** of your **private** fork [github.com/jatin-vashisht/JSKCRM](https://github.com/jatin-vashisht/JSKCRM) (forked from Orgits/JSKCRM; `main` there is unchanged). To hand it back to Orgits, open a pull request from that branch. GitHub keeps forks of private repositories private |
+| Licence | The public backend has **no licence file**, so by default others may read it but not reuse it. Add one only if you want to allow reuse (your call, or the society's) |
+| Not in the repositories | `PRD.md`, `backend-plan.md` and the design screenshots stay in your local `jsk-crm/docs` folder (DEC-16). Say if they should go into a repository |
 
 ## E. Still to build (my side, no input needed unless noted)
 

@@ -291,3 +291,28 @@ nothing can be hidden. The export is itself audited.
 **Why server-side wording.** The CSV export, the screen and any future report then say exactly the same
 thing. New modules add their wording in one place (`audit-text.ts`), with a test that every worded action
 reads cleanly.
+
+## DEC-16 · Where the code lives: public backend, frontend on a private fork branch (25 Dec 2026)
+
+**What.** On the owner's instruction:
+- **Backend:** a new **public** repository, [jatin-vashisht/jsk-be](https://github.com/jatin-vashisht/jsk-be),
+  with the full history on `main`. The README walks a new developer from `git clone` to a signed-in API.
+- **Frontend:** the upstream repository (Orgits/JSKCRM) is private. It was forked to
+  [jatin-vashisht/JSKCRM](https://github.com/jatin-vashisht/JSKCRM), and the backend connection is one commit
+  on the branch **`backend-integration`**. Upstream had no new commits or branches since 2 Dec, so there
+  was nothing to merge and no new screens to connect.
+- **Kept out of both:** the PRD, the backend plan and the design screenshots (the parent `jsk-crm/docs` folder).
+
+**Why.**
+- *Public backend:* the owner asked for it. Before it went public, the whole history was scanned for
+  secrets: none. The only key in it is the development `FIELD_ENCRYPTION_KEY` in `.env.example`, which is
+  public by design, and the app refuses to start in production with it.
+- *Branch, not the fork's `main`:* the fork's `main` stays identical to upstream, so a pull request to
+  Orgits from `backend-integration` shows exactly our change. A fork of a private repository stays
+  private on GitHub, so the frontend is not public.
+- *PRD and plan kept out:* they are the society's product document and our planning notes, and the
+  frontend they describe is private. Publishing them is the owner's call. The documents here name them by
+  section ("backend plan §13") instead of linking to files that aren't in the repository.
+
+**Not decided here.** A licence. Without one, the public code may be read but not reused. That is for the
+owner or the society to choose.

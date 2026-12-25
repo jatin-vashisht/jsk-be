@@ -172,6 +172,8 @@ every run, so your development data is never touched. The whole suite takes a fe
 | `Cannot connect to the Docker daemon` / `docker: command not found` | Start Docker Desktop and wait until it says it is running. |
 | The app exits at start with `Invalid environment` | A value in `.env` is missing or wrong; the message names it. Compare with `.env.example`. |
 | `database "jsk_crm_test" does not exist` when running tests | The Postgres volume was created before the test-database script ran. Run `npm run infra:down -- -v` and `npm run infra:up` (this deletes local data; run `npm run db:reset` afterwards). |
+| Requests hang for ~30 s and fail (`Failed query` in the log), usually right after `infra:up` or a Docker restart | The API started while Docker was still binding the ports, and its database connections got stuck. Stop `npm run dev` (Ctrl+C) and start it again. (Tracked as SKIP-INFRA-5 in the tracker.) |
+| A few end-to-end tests fail with `Test timed out in 30000ms` | The suite starts the real app many times, and a busy machine can push a test past 30 s. Rerun only those files, e.g. `npx vitest run test/limits.test.ts`. A test that fails again on its own is a real failure. |
 | `relation "..." does not exist` | Run `npm run db:reset` (or `npm run db:migrate` to keep data). |
 | S3Mock shows "unhealthy" on the first start | It is slower to start than the others. Run `npm run infra:up` again. |
 | `npm install` fails with an engine error | Upgrade Node.js to 22.12 or newer. |

@@ -39,7 +39,9 @@ export class ResendOtpDto extends createZodDto(z.object({ challengeId: z.uuid({ 
 export const otpChallengeSchema = z.object({
   challengeId: z.uuid(),
   channel: z.enum(['email', 'sms']),
-  destinationMasked: z.string().describe('Where the code was sent, masked (k•••@jsk.local)'),
+  channels: z.array(z.enum(['email', 'sms'])).describe('Every channel the code went to: SMS (when on) and email (always, the fallback)'),
+  destinations: z.object({ sms: z.string().optional(), email: z.string().optional() }).describe('Masked mobile and email, per channel'),
+  destinationMasked: z.string().describe('Where the code went, masked: "+91 98XXX XX672 and k•••@jsk.local"'),
   expiresInSeconds: z.number().int(),
   resendAfterSeconds: z.number().int(),
 });

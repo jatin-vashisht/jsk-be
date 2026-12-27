@@ -6,6 +6,7 @@ import { ConfigModule } from './config/config.module';
 import { ENV, type Env } from './config/env';
 import { DbModule } from './db/db.module';
 import { MailModule } from './infra/mail/mailer';
+import { SmsModule } from './infra/sms/sms';
 import { QueueModule } from './infra/queue/queue';
 import { StorageModule } from './infra/storage/storage';
 import { RedisModule } from './infra/redis/redis.module';
@@ -54,6 +55,7 @@ import { HealthController } from './modules/health/health.controller';
     DbModule,
     RedisModule,
     MailModule,
+    SmsModule,
     QueueModule,
     StorageModule,
     NotifyModule,

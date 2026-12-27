@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { Clock } from '../../common/clock';
@@ -7,6 +7,7 @@ import { maskEmail } from '../../common/patterns';
 import { ENV, type Env } from '../../config/env';
 import { DB, type Db } from '../../db/db.module';
 import { otpChallenges, type OtpPurpose, type SubjectType } from './auth.schema';
+import { otpSmsText, smsAllowed, SmsSender, toE164 } from '../../infra/sms/sms';
 import { OtpSender } from './otp-sender';
 
 type Challenge = typeof otpChallenges.$inferSelect;
@@ -14,7 +15,9 @@ type Challenge = typeof otpChallenges.$inferSelect;
 export type IssueOtp = {
   subject: { type: SubjectType; id: string; name: string };
   purpose: OtpPurpose;
-  destination: string; // email now; mobile when SMS arrives
+  destination: string; // the email (always sent: the fallback)
+  /** Also texted when SMS is on (SMS_DRIVER) and the number may be texted (SMS_ONLY_TO). */
+  mobile?: string | null;
   context?: Record<string, unknown>;
   actionText?: string;
   ip?: string | null;
@@ -40,7 +43,10 @@ export class OtpService {
     @Inject(ENV) private readonly env: Env,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(OtpSender) private readonly sender: OtpSender,
+    @Inject(SmsSender) private readonly sms: SmsSender,
   ) {}
+
+  private readonly logger = new Logger('Otp');
 
   private newCode(): string {
     return this.env.OTP_PROVIDER === 'mock' ? this.env.OTP_MOCK_CODE : String(randomInt(0, 1_000_000)).padStart(6, '0');
@@ -65,15 +71,14 @@ export class OtpService {
         channel: this.sender.channel,
         provider: this.sender.provider,
         destinationMasked: maskDestination(input.destination),
-        context: { ...(input.context ?? {}), destination: input.destination, recipientName: input.subject.name, actionText: input.actionText ?? null },
+        context: { ...(input.context ?? {}), destination: input.destination, mobile: input.mobile ?? null, recipientName: input.subject.name, actionText: input.actionText ?? null },
         expiresAt: this.expiry(),
         lastSentAt: this.clock.now(),
         ip: input.ip ?? null,
       })
       .returning();
     await this.db.update(otpChallenges).set({ codeHash: this.hash(challenge.id, code) }).where(eq(otpChallenges.id, challenge.id));
-    await this.deliver(challenge, code);
-    return this.publicView(challenge);
+    return this.publicView(await this.deliver(challenge, code));
   }
 
   async resend(challengeId: string) {
@@ -93,8 +98,7 @@ export class OtpService {
       .set({ codeHash: this.hash(c.id, code), expiresAt: this.expiry(), attempts: 0, resendCount: c.resendCount + 1, lastSentAt: now })
       .where(eq(otpChallenges.id, c.id))
       .returning();
-    await this.deliver(updated, code);
-    return this.publicView(updated);
+    return this.publicView(await this.deliver(updated, code));
   }
 
   /** The challenge for `purpose`, without using it (approvals check what it was issued for first). */
@@ -142,22 +146,44 @@ export class OtpService {
     return otpError(HttpStatus.UNAUTHORIZED, 'OTP_CHALLENGE_INVALID', purpose === 'approval' ? 'This approval code is not valid any more. Ask for a new one.' : 'This sign-in attempt is not valid any more. Start again.');
   }
 
-  private async deliver(c: Challenge, code: string) {
-    const ctx = (c.context ?? {}) as { destination?: string; recipientName?: string; actionText?: string | null };
-    await this.sender.send({
-      to: ctx.destination ?? '',
-      code,
-      purpose: c.purpose,
-      recipientName: ctx.recipientName ?? '',
-      expiresInMinutes: Math.round(this.env.OTP_TTL_SECONDS / 60),
-      actionText: ctx.actionText ?? undefined,
-    });
+  /**
+   * Sends the code by SMS (when on and allowed) and by email at the same time. Email is the fallback: a failed SMS
+   * is logged and the email still goes; the request fails only when no channel delivered. The channels that
+   * worked are kept on the challenge, so the screen names exactly where the code went.
+   */
+  private async deliver(c: Challenge, code: string): Promise<Challenge> {
+    const ctx = (c.context ?? {}) as { destination?: string; mobile?: string | null; recipientName?: string; actionText?: string | null };
+    const minutes = Math.round(this.env.OTP_TTL_SECONDS / 60);
+    const mobile = ctx.mobile ?? '';
+    const textIt = this.sms.enabled && !!toE164(mobile) && smsAllowed(mobile, this.env.SMS_ONLY_TO);
+    const [sms, email] = await Promise.allSettled([
+      textIt ? this.sms.send({ to: mobile, template: 'otp', text: otpSmsText(code, c.purpose === 'approval' ? 'approval' : 'login', minutes) }) : Promise.reject(new Error('not texted')),
+      this.sender.send({ to: ctx.destination ?? '', code, purpose: c.purpose, recipientName: ctx.recipientName ?? '', expiresInMinutes: minutes, actionText: ctx.actionText ?? undefined }),
+    ]);
+    if (textIt && sms.status === 'rejected') this.logger.warn(`SMS code to ${maskDestination(mobile)} failed (email still sent): ${(sms.reason as Error).message}`);
+    if (email.status === 'rejected') {
+      if (sms.status !== 'fulfilled') throw email.reason;
+      this.logger.warn(`Email code to ${maskDestination(ctx.destination ?? '')} failed (SMS sent): ${(email.reason as Error).message}`);
+    }
+    const channels = [...(sms.status === 'fulfilled' ? (['sms'] as const) : []), ...(email.status === 'fulfilled' ? (['email'] as const) : [])];
+    const destinations: Record<string, string> = {};
+    if (channels.includes('sms')) destinations.sms = maskDestination(mobile);
+    if (channels.includes('email')) destinations.email = maskDestination(ctx.destination ?? '');
+    const [saved] = await this.db
+      .update(otpChallenges)
+      .set({ channel: channels[0], destinationMasked: Object.values(destinations).join(' and '), context: { ...ctx, channels, destinations } })
+      .where(eq(otpChallenges.id, c.id))
+      .returning();
+    return saved;
   }
 
   private publicView(c: Challenge) {
+    const ctx = (c.context ?? {}) as { channels?: string[]; destinations?: Record<string, string> };
     return {
       challengeId: c.id,
       channel: c.channel,
+      channels: ctx.channels ?? [c.channel],
+      destinations: ctx.destinations ?? { [c.channel]: c.destinationMasked },
       destinationMasked: c.destinationMasked,
       expiresInSeconds: this.env.OTP_TTL_SECONDS,
       resendAfterSeconds: this.env.OTP_RESEND_AFTER_SECONDS,

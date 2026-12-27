@@ -19,7 +19,9 @@ class ChallengeDto extends createZodDto(
 const sent = z.object({
   challengeId: z.uuid(),
   channel: z.enum(['email', 'sms']),
-  destinationMasked: z.string().describe("The approver's own email, masked"),
+  channels: z.array(z.enum(['email', 'sms'])).describe('Every channel the code went to: SMS (when on) and email (always, the fallback)'),
+  destinations: z.object({ sms: z.string().optional(), email: z.string().optional() }).describe('Masked mobile and email, per channel'),
+  destinationMasked: z.string().describe("The approver's own mobile and email, masked"),
   expiresInSeconds: z.number().int(),
   resendAfterSeconds: z.number().int(),
 });

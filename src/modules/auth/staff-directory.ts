@@ -21,6 +21,7 @@ export class StaffDirectory {
     username: staff.username,
     fullName: staff.fullName,
     email: staff.email,
+    mobile: staff.mobile,
     status: staff.status,
     roleCode: staff.roleCode,
     roleName: roles.name,

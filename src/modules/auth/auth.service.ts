@@ -82,7 +82,7 @@ export class AuthService {
       throw AuthService.outsideHours(s.loginHours!);
     }
 
-    const challenge = await this.otp.issue({ subject: { type: 'staff', id: s.id, name: s.fullName }, purpose: 'login', destination: s.email, ip: meta.ip });
+    const challenge = await this.otp.issue({ subject: { type: 'staff', id: s.id, name: s.fullName }, purpose: 'login', destination: s.email, mobile: s.mobile, ip: meta.ip });
     await this.audit.record({ action: 'auth.login.password_ok', module: 'auth', actor: this.actor(s), record: { type: 'otp_challenge', id: challenge.challengeId }, request: meta });
     return challenge;
   }
@@ -144,7 +144,7 @@ export class AuthService {
   }
 
   /** The `/auth/me` body (also returned after OTP verification). */
-  static profile(s: Omit<StaffRecord, 'status' | 'tempPasswordExpiresAt' | 'signInAlerts'>, permissions: Set<string>) {
+  static profile(s: Omit<StaffRecord, 'status' | 'tempPasswordExpiresAt' | 'signInAlerts' | 'mobile'>, permissions: Set<string>) {
     return {
       user: {
         id: s.id,

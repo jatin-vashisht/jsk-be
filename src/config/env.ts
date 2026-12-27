@@ -54,6 +54,18 @@ export const envSchema = z
     MAIL_DRIVER: z.enum(['smtp', 'brevo']).default('smtp'),
     BREVO_API_KEY: z.string().default(''),
 
+    // Codes by SMS too (AWS End User Messaging SMS); email always goes as well and is the fallback.
+    //   none → no SMS · log → written to the log (development) · aws → SendTextMessage (credentials: EC2 role)
+    SMS_DRIVER: z.enum(['none', 'log', 'aws']).default('none'),
+    SMS_REGION: z.string().default('ap-south-1'),
+    // Empty = international route (works without DLT, random sender). After the DLT registration (India local
+    // route): the registered sender ID, the Principal Entity ID and the OTP template ID.
+    SMS_SENDER_ID: z.string().regex(/^([A-Z]{3,6})?$/, '3–6 capital letters, as registered on DLT').default(''),
+    SMS_DLT_ENTITY_ID: z.string().regex(/^\d*$/, 'digits only').default(''),
+    SMS_DLT_TEMPLATE_OTP: z.string().regex(/^\d*$/, 'digits only').default(''),
+    // Test deployments: only these mobiles (comma-separated, 10 digits) are texted; empty = everyone.
+    SMS_ONLY_TO: z.string().default(''),
+
     SWAGGER_ENABLED: bool.default(true),
 
     // 32 random bytes, base64. Encrypts Aadhaar/PAN/bank numbers. Back it up with the DB backups.

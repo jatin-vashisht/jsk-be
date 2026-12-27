@@ -36,6 +36,8 @@ describe('Staff sign-in (password + OTP) and sessions', () => {
       expect(res.body).toEqual({
         challengeId: expect.any(String),
         channel: 'email',
+        channels: ['email'],
+        destinations: { email: 'k•••@jsk.test' },
         destinationMasked: 'k•••@jsk.test',
         expiresInSeconds: 300,
         resendAfterSeconds: 30,

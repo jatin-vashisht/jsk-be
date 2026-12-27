@@ -443,3 +443,27 @@ and Deactivate the same way.
 **Why.** The full UI audit (`UI-AUDIT-2026-12-27.md`) found that every role except the super admin saw the whole
 menu and then got empty tables or an endless "Loading…" (data entry on Loans, loan officer on Deposits). The backend
 already refused the data; the screens just didn't say so. One list for menu and page keeps the two from drifting.
+
+## DEC-23 · Codes by SMS through AWS End User Messaging, email always as well (27 Dec 2026)
+
+**What.** Sign-in and approval codes go to the staff member's mobile (AWS End User Messaging SMS,
+`SendTextMessage`, Mumbai) **and** to their email at the same time. Email is the fallback: a failed SMS is logged
+and the email still carries the code; the request fails only if nothing was delivered. The screen names exactly
+where the code went ("+91 98XXX XX672 and k•••@gmail.com"). `SMS_ONLY_TO` limits SMS to listed mobiles on test
+deployments (empty = everyone, "none" = nobody), because demo staff and members have made-up numbers that may
+belong to real people. Without DLT the international route is used (random sender, higher price); after the DLT
+registration, `SMS_SENDER_ID`, `SMS_DLT_ENTITY_ID` and `SMS_DLT_TEMPLATE_OTP` switch to the local route.
+
+**Why.**
+- *Owner's request* (27 Dec): codes on both mobile and email, email as the fallback; End User Messaging rather than
+  SNS (SNS sends SMS through the same service, but registrations, sender IDs and spend limits live here).
+- *Credentials:* the API server is in a different AWS account from the one that sends SMS, so it can't use an
+  instance role. It uses an IAM user, `jsk-crm-sms`, whose only permission is `sms-voice:SendTextMessage` in
+  ap-south-1. The key is only in the server's `.env` and the owner's `jsk-crm/secrets/aws-sms.env`.
+- *Fixed wording* (`otpSmsText`): Indian carriers reject local-route messages that don't match the registered DLT
+  template, so the text must never vary.
+
+**Owner actions** (`OWNER-ACTIONS.md`): verify your mobile in the SMS sandbox, put it in `SMS_ONLY_TO`, request
+production access and a higher spend limit (the sandbox allows only verified numbers and $1 a month), and later the
+DLT registration (PAN, TAN, GSTIN, CIN, letter of authorisation) for the cheaper local route.
+

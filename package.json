@@ -28,6 +28,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@aws-sdk/client-pinpoint-sms-voice-v2": "^3.1197.0",
     "@aws-sdk/client-s3": "^3.1196.0",
     "@nestjs/common": "^11.2.12",
     "@nestjs/core": "^11.2.12",

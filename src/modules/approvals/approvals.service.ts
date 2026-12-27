@@ -1,3 +1,6 @@
+import { DB, type Db } from '../../db/db.module';
+import { staff } from '../staff/staff.schema';
+import { eq } from 'drizzle-orm';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { AuthContext } from '../../common/auth/auth-context';
 import { AppError, Errors } from '../../common/errors';
@@ -30,7 +33,10 @@ type ApprovalContext = { action?: string; recordId?: string; amountPaise?: numbe
 export class ApprovalsService {
   private readonly handlers = new Map<ApprovalAction, Approvable>();
 
-  constructor(@Inject(OtpService) private readonly otp: OtpService) {}
+  constructor(
+    @Inject(OtpService) private readonly otp: OtpService,
+    @Inject(DB) private readonly db: Db,
+  ) {}
 
   register(action: ApprovalAction, handler: Approvable) {
     this.handlers.set(action, handler);
@@ -47,6 +53,7 @@ export class ApprovalsService {
       subject: { type: 'staff', id: auth.staff.id, name: auth.staff.fullName },
       purpose: 'approval',
       destination: auth.staff.email,
+      mobile: (await this.db.select({ mobile: staff.mobile }).from(staff).where(eq(staff.id, auth.staff.id)).limit(1))[0]?.mobile ?? null,
       context: { action, recordId: subject.recordId, amountPaise: subject.amountPaise },
       actionText: subject.text,
       ip,

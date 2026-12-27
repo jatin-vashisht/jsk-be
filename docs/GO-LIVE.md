@@ -9,7 +9,7 @@ on my side and on yours. The plan for the first (test) deployment is decided: se
 
 | Part | Choice | Notes |
 |---|---|---|
-| Backend (API + worker) | A **new EC2** from the owner | Not the existing shared server. At least 2 GB RAM (t3.small), Ubuntu 24.04 or Amazon Linux 2023, 20 GB disk, ports 22 (owner's IP), 80, 443. **Region: Singapore**, next to the database |
+| Backend (API + worker) | A **new EC2** from the owner | Not the existing shared server. **Mumbai (ap-south-1)**, owner's choice (DEC-19). t3.micro (1 GB, API and jobs in one process, 2 GB swap) or t3.small, Ubuntu 24.04, 20 GB gp3 disk, Elastic IP, ports 22 (owner's IP), 80, 443 |
 | Database | **Neon**, Postgres 16, region AWS Singapore | Neon has no Mumbai region. The earlier RDS recommendation is kept below for the record |
 | Email and sign-in codes | **Brevo web API** with an API key | Same account and verified sender as the owner's other project. Every sign-in and approval code goes by email |
 | Member SMS | Later | Needs DLT registration (section 2) |
@@ -65,7 +65,7 @@ retention on the chosen plan, or keep a nightly `pg_dump` to S3.
 |---|---|---|
 | O1 | **New EC2** (section 1) and an `ssh jsk` entry for it | |
 | O2 | **Neon project** in AWS Singapore, Postgres 16. Put its connection string in `jsk-crm/secrets/neon.env` as `DATABASE_URL=…`; I copy the file to the server without opening it | Keeps the password out of the chat |
-| O3 | **File storage:** an S3 bucket in Singapore plus an EC2 role that can use it ([`AWS-SETUP.md`](AWS-SETUP.md)), or files on the EC2's disk for this test | Default: the EC2's disk |
+| O3 | **File storage:** an S3 bucket in Mumbai plus an EC2 role that can use it ([`AWS-SETUP.md`](AWS-SETUP.md)), or files on the EC2's disk for this test | Default: the EC2's disk |
 | O4 | Sender address: JSK emails come from the existing Brevo account's verified sender unless you want another | Brevo key reused from the owner's existing account |
 | O5 | `FIELD_ENCRYPTION_KEY`: I generate it on the server; you keep a copy in a password manager | If it is lost, the stored Aadhaar, PAN and bank numbers can't be read |
 

@@ -13,7 +13,7 @@ browser ──https──► Vercel (Next.js) ──/api/v1/*──https──�
 
 | Item | Where it goes |
 |---|---|
-| EC2 (Singapore, 2 GB RAM, ports 22/80/443) reachable as `ssh jsk` | Steps 2–5 |
+| EC2 in Mumbai (ap-south-1): Ubuntu 24.04, t3.micro or t3.small, 20 GB gp3, Elastic IP, ports 22 (owner's IP)/80/443, reachable as `ssh jsk` | Steps 2–5 |
 | Neon connection string (Postgres 16, AWS Singapore), in `jsk-crm/secrets/neon.env` as `DATABASE_URL=…` | Copied into `/opt/jsk-be/.env` |
 | Brevo API key and verified sender (reused from the owner's existing Brevo account) | `BREVO_API_KEY`, `MAIL_FROM` |
 | The owner's email for sign-in codes (demo staff get plus-addresses of it) | `DEMO_STAFF_EMAIL` |

@@ -323,7 +323,7 @@ owner or the society to choose.
 - **Backend:** the API and the background worker on a **new EC2** that the owner provides. Not the shared
   existing shared server, which has 1 GB of memory and already runs another live site.
 - **Database:** **Neon** (managed Postgres 16), not RDS and not a database on the EC2. Neon has no Mumbai
-  region, so the project goes in **AWS Singapore**, and the EC2 is recommended there too.
+  region, so the project goes in **AWS Singapore** (the nearest one). The EC2 is in Mumbai (DEC-19).
 - **Email and sign-in codes:** **Brevo**, through Brevo's web API with an API key (the owner's existing account and its
   verified sender that the owner's other project already uses). Not SES. Every sign-in and
   approval code goes by email. Member SMS waits (DLT registration needed).
@@ -379,3 +379,21 @@ follows them exactly, so the screens and the ledger agree to the rupee (spec: `d
 
 **Assumptions to confirm** are A86–A93 in `TRACKER.md` (e.g. the monthly deposit opening savings, no part-payment while
 an EMI is due, top-up payout only to savings).
+
+## DEC-19 · The EC2 goes in Mumbai, on a t3.micro if memory allows (27 Dec 2026)
+
+**What.** The API server is an EC2 in **Mumbai (ap-south-1)**, Ubuntu 24.04, 20 GB gp3 disk, an Elastic IP,
+ports 22 (owner's IP only), 80 and 443. Neon stays in **AWS Singapore**, its nearest region. The owner may
+pick **t3.micro** (1 GB) instead of t3.small (2 GB); on a t3.micro the API and the background jobs run as one
+Node process with a memory cap, and the 2 GB swap file stays.
+
+**Why.**
+- *Mumbai:* the owner's call; the extra time for each database call to Singapore (Mumbai ↔ Singapore) is
+  accepted for this test. The data in Neon is still outside India, as already accepted in DEC-17.
+- *t3.micro can work:* measured on 27 Dec with the production build and the demo data (about 1,000 requests
+  from 5 staff, reports and CSV exports): one process with the jobs inside used about 185 MB and peaked at
+  247 MB; as two processes, 223 MB + 111–164 MB. Redis used 9 MB. With the operating system (about
+  200–300 MB, estimated) a single process leaves about 400 MB of the 1 GB free. A t3.nano (0.5 GB) does not
+  fit without living on swap.
+- *Elastic IP:* the free `sslip.io` API host name is made from the server's IP, so the IP must not change.
+

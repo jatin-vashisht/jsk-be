@@ -353,7 +353,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-MEM-5 | Re-KYC that changes name, date of birth, Aadhaar or PAN ("re-KYC due" can be cleared with a check; identity fields stay locked) | Not designed (gap G13) | Design |
 | SKIP-MEM-6 | Automatic "dormant" after 12 months without activity | Scheduled job | Module 12 |
 | SKIP-MEM-7 | ~~Nominee date of birth, mobile and share %, marital status, alternate mobile~~ (**done**, Dec 2026 sync: the new registration form captures them, up to 4 nominees with guardians) | Not on the forms (gap G17) | Frontend |
-| SKIP-MEM-8 | Members list bulk actions (Send SMS, Export selected), Import, row ⋯ menu | Not designed (gap G8) | Design |
+| SKIP-MEM-8 | Members list bulk actions (Send SMS, Export selected), Import, row ⋯ menu | Not designed (gap G8) | Design **Import and the row ⋯ menu done (DEC-25, FE-44); bulk SMS waits for the DLT sender ID.** |
 | SKIP-MEM-9 | ~~"New member waiting for approval" to approvers~~ (**done in module 12**). Still skipped: the welcome SMS on approval | DLT | DLT + an SMS provider |
 | ~~SKIP-LOAN-1~~ | ~~Documents on a loan application~~ **Done in module 13**: application form and income proof on New loan; the Documents tab adds guarantor consent and the signed agreement. The sanction letter as a generated PDF: SKIP-FILES-1 | — | — |
 | SKIP-LOAN-2 | ~~"Loan waiting for approval" to approvers~~ and the decision back to the loan officer (**done in module 12**). Still skipped: SMS to guarantors when their funds are blocked / released and to the borrower at issue / closure | DLT | DLT + an SMS provider |
@@ -363,6 +363,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-LOAN-6 | Recovery list location (map pin): `location` is always null | PRD §5.22: how and when a location is recorded is open | Answer + design |
 | SKIP-LOAN-7 | ~~Loan top-ups~~ (**done**, Dec 2026 sync: part-payment and top-up). Still skipped: restructuring, NPA write-off, moratorium | Not in the PRD flows | Ask the society |
 | SKIP-MEM-10 | Bank name from the IFSC (registration has no bank name field; it's optional) | Needs an IFSC lookup (free Razorpay IFSC API) | Any time |
+| SKIP-MEM-11 | Opening balances in the members import (existing deposits and loans) | Needs the society's cut-over date and the ledger head for opening entries (DEC-25) | Cut-over date + an "opening balances" GL head |
 
 ---
 

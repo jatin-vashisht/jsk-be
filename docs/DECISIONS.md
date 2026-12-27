@@ -484,3 +484,20 @@ functions with tests (`closure-rules.ts`) and the assumptions below are flagged 
 **Assumptions to confirm** (TRACKER A94–A97): daily-balance interest at the account's rate up to the closing day;
 fixed deposits closed early earn their rate minus 1%; no closure charges; one payout mode for all accounts.
 
+## DEC-25 · Members CSV import: all or nothing, without balances (28 Dec 2026)
+
+**What.** Members → Import: download a template (`GET /members/import/template.csv`), fill it in, choose the file.
+The browser reads it (`lib/csv-parse.ts`) and sends the rows; `POST /members/import` checks every row (name, mobile
+and joining date required; Aadhaar, PAN, PIN, dates, membership type; the same Aadhaar, PAN or account number twice in
+the file; Aadhaar/PAN already registered; account number taken; unknown branch) and lists the problems by row. With
+`commit` it imports only when nothing needs fixing, in one transaction: members are **active with KYC pending**,
+numbered after the last account number (or keep the number from the file), with the nominee, and their
+compulsory-deposit account (and savings when `open_savings` is yes) opened at ₹0. Up to 500 rows per file; needs
+`members.create`. Header spellings such as "Name", "Phone", "Admission date" or "A/c No" are understood.
+
+**Why.** The Members list's Import button said "not available". The society will bring its paper register in, so
+checking before saving (and saving all or nothing) avoids half-imported files and duplicates.
+
+**Not included: opening balances.** Bringing in existing deposit and loan balances needs an accounting decision (which
+ledger head balances the opening entries, and the cut-over date) — SKIP-MEM-11.
+

@@ -21,6 +21,25 @@ This page lists what only you (or the society) can do or decide. Each item links
 | A5 | Generate the production **`FIELD_ENCRYPTION_KEY`** (`openssl rand -base64 32`) and **back it up** somewhere safe (password manager) | `.env.example` | Encryption of Aadhaar / PAN / bank numbers. Losing it makes them unreadable |
 | A6 | Later, only if members should get SMS: the society's **DLT registration** (sender header, templates) and an SMS provider | backend plan §2, TRACKER SKIP-NOTIF-1 | Receipts / EMI reminders / guarantor SMS (now: staff in-app + email, guarantors get printed letters) |
 
+## A2. SMS codes (AWS End User Messaging, DEC-23) — to switch them on
+
+Built and deployed on 28 Dec 2026: every sign-in and approval code goes by SMS **and** email; email is the fallback.
+The server already has a send-only key (IAM user `jsk-crm-sms` in account 175921209847, Mumbai). Tested from the
+server: AWS accepted the key and refused delivery only because of the account's SMS sandbox and $1 spend limit.
+
+1. **Verify your mobile in the sandbox** (2 minutes): AWS console → End User Messaging SMS (Mumbai) → *Destination
+   phone numbers* → *Add destination phone number* → your mobile → enter the code AWS texts you.
+2. **Allow it on the server**: tell me the number (or set `SMS_ONLY_TO=<your 10-digit mobile>` in
+   `/opt/jsk-be/.env` and `pm2 restart jsk-api`), and put the same number on your staff record (Staff → Edit).
+   Until then `SMS_ONLY_TO=none` texts nobody, because demo staff and members have made-up numbers.
+3. **Production access and spend limit** (needed before anyone else gets SMS): console → End User Messaging SMS →
+   *Account settings* → *Request production access*, and Service Quotas → `TextMessageMonthlySpend` (Mumbai).
+4. **DLT registration** (for the cheaper local route with a "JSVSOC"-style sender): register the society on a DLT
+   portal (PAN, TAN, GSTIN, CIN, letter of authorisation), the sender ID and this template, then add the
+   registration in End User Messaging and send me the Entity ID and Template ID:
+   `{#var#} is your Jai Shri Vishnu Society sign-in code. It expires in {#var#} minutes. Do not share it with anyone.`
+   (and the same with "approval code"). Until then the international route works (random sender, higher price).
+
 ## B. Decisions I took on your instruction (go with the suggested approaches); confirm or change
 
 All are written up with the reasons in [`DECISIONS.md`](DECISIONS.md):

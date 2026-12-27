@@ -175,8 +175,6 @@ export class ReportsService {
         return this.interest(p.from!, p.to!);
       case 'member-statement':
         return this.memberStatement(p.memberNo!);
-      case 'share-capital':
-        return this.shareCapital();
       case 'trial-balance':
         return this.trialBalance(p.date!);
       case 'profit-loss':
@@ -338,14 +336,14 @@ export class ReportsService {
   }
 
   private async disbursements(from: IsoDate, to: IsoDate): Promise<Table> {
-    const rows = await this.rows<{ loan_no: string; member_no: string; full_name: string; scheme: string; issued_on: string; principal: string; fee: string; shares: string; net: string; mode: string | null; tenure: number; rate_bp: number }>(sql`
-      select l.loan_no, m.member_no, m.full_name, s.name as scheme, l.issued_on::text as issued_on, l.principal_paise as principal, l.fee_paise as fee, l.shares_paise as shares,
+    const rows = await this.rows<{ loan_no: string; member_no: string; full_name: string; scheme: string; issued_on: string; principal: string; fee: string; net: string; mode: string | null; tenure: number; rate_bp: number }>(sql`
+      select l.loan_no, m.member_no, m.full_name, s.name as scheme, l.issued_on::text as issued_on, l.principal_paise as principal, l.fee_paise as fee,
              l.net_paid_paise as net, l.payout_mode as mode, l.tenure_months as tenure, l.rate_bp
       from loans l join members m on m.id = l.member_id join loan_schemes s on s.id = l.scheme_id
       where l.issued_on between ${from} and ${to} order by l.issued_on, l.loan_no`);
     return {
-      header: ['Loan', 'Member ID', 'Member', 'Scheme', 'Issued on', 'Principal (₹)', 'Processing fee (₹)', 'Shares (₹)', 'Paid out (₹)', 'Paid by', 'Tenure (months)', 'Rate %'],
-      rows: rows.map((x) => [x.loan_no, x.member_no, x.full_name, x.scheme, x.issued_on, r(x.principal), r(x.fee), r(x.shares), r(x.net), x.mode, x.tenure, x.rate_bp / 100]),
+      header: ['Loan', 'Member ID', 'Member', 'Scheme', 'Issued on', 'Principal (₹)', 'Processing fee (₹)', 'Paid out (₹)', 'Paid by', 'Tenure (months)', 'Rate %'],
+      rows: rows.map((x) => [x.loan_no, x.member_no, x.full_name, x.scheme, x.issued_on, r(x.principal), r(x.fee), r(x.net), x.mode, x.tenure, x.rate_bp / 100]),
     };
   }
 
@@ -400,17 +398,7 @@ export class ReportsService {
     };
   }
 
-  private async shareCapital(): Promise<Table> {
-    const [{ value }] = await this.rows<{ value: string }>(sql`select share_value_paise as value from society_settings limit 1`);
-    const rows = await this.rows<{ member_no: string; full_name: string; account_no: string; balance: string; status: string }>(sql`
-      select m.member_no, m.full_name, a.account_no, a.balance_paise as balance, m.status from accounts a join members m on m.id = a.member_id
-      where a.product = 'SHARE' and a.status = 'active' and a.balance_paise > 0 order by m.member_no`);
-    const total = rows.reduce((s, x) => s + n(x.balance), 0);
-    return {
-      header: ['Member ID', 'Member', 'Member status', 'Share account', 'Shares', 'Value (₹)'],
-      rows: [...rows.map((x) => [x.member_no, x.full_name, x.status, x.account_no, Math.floor(n(x.balance) / n(value)), r(x.balance)]), ['Total', '', '', '', Math.floor(total / n(value)), r(total)]],
-    };
-  }
+
 
   private async headBalances(where: SQL) {
     return this.rows<{ code: string; name: string; type: string; dr: string; cr: string }>(sql`

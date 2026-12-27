@@ -120,6 +120,34 @@
       "when": 1798372293746,
       "tag": "0016_loan_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798374576228,
+      "tag": "0017_account_numbers",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798374827428,
+      "tag": "0018_registration_v2",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798374847746,
+      "tag": "0019_drop_share_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798378502658,
+      "tag": "0020_nominee_position",
+      "breakpoints": true
     }
   ]
 }

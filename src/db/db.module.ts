@@ -1,4 +1,4 @@
-import { Global, Inject, Injectable, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { Global, Inject, Injectable, Logger, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { ENV, type Env } from '../config/env';
@@ -28,7 +28,13 @@ class PoolCloser implements OnApplicationShutdown {
     {
       provide: PG_POOL,
       inject: [ENV],
-      useFactory: (env: Env) => new Pool({ connectionString: env.DATABASE_URL, max: env.DATABASE_POOL_MAX, application_name: 'jsk-be' }),
+      useFactory: (env: Env) => {
+        // Managed Postgres (Neon) drops idle connections when it suspends: give up on a stuck connect after 10 s,
+        // recycle idle clients, keep TCP alive, and log (never crash on) an error from an idle client (SKIP-INFRA-5).
+        const pool = new Pool({ connectionString: env.DATABASE_URL, max: env.DATABASE_POOL_MAX, application_name: 'jsk-be', connectionTimeoutMillis: 10_000, idleTimeoutMillis: 30_000, keepAlive: true });
+        pool.on('error', (e) => new Logger('PgPool').warn(`Idle database connection failed: ${e.message}`));
+        return pool;
+      },
     },
     { provide: DB, inject: [PG_POOL], useFactory: createDb },
     PoolCloser,

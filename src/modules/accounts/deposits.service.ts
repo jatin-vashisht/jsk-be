@@ -65,7 +65,9 @@ export class DepositsService {
         group by s.id, s.product, s.name, s.rate_bp, s.sort_order order by s.sort_order`),
       this.rows<{ product: string; paise: string; members: number }>(sql`
         select product, coalesce(sum(balance_paise), 0) as paise, count(distinct member_id)::int as members
-        from accounts where status = 'active' and product in ('SHARE', 'CD') group by product`),
+        from accounts where status = 'active' and product = 'CD' group by product
+        union all
+        select 'ALL', 0, count(distinct member_id)::int from accounts where status = 'active' and product in ('SB', 'CD', 'RD', 'FD')`),
       this.branchOptions(),
     ]);
     const total = n(tot.balance);
@@ -85,7 +87,8 @@ export class DepositsService {
         interestPaidFyPaise: n(interest.paise),
       },
       schemes: schemes.map((s) => ({ product: s.product, name: s.name, rateBp: s.rate_bp, accounts: s.accounts, balancePaise: n(s.balance), blockedPaise: n(s.blocked), sharePct: total ? round1((n(s.balance) / total) * 100) : 0 })),
-      memberCapital: { shareCapital: cap('SHARE'), compulsory: cap('CD') },
+      memberCapital: { compulsory: cap('CD') }, // no share capital (Dec 2026)
+      members: cap('ALL').members,
       branches: branchList,
     };
   }

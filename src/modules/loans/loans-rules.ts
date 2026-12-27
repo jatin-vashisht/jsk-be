@@ -11,8 +11,6 @@ export const ELIGIBILITY_MULTIPLE = 3.5;
 export const GUARANTOR_BLOCK_BP = 2000;
 /** "A member can guarantee up to 3 loans at a time" (PRD §5.11). */
 export const MAX_GUARANTEES = 3;
-/** ⚖ Shares bought out of every new loan ("5 bought from the loan amount"). */
-export const LOAN_SHARE_TOP_UP = 5;
 export const EMI_DAYS = [5, 10, 15] as const;
 /** Overdue more than this many days = NPA (same rule as the dashboard's portfolio card). */
 export const NPA_AFTER_DAYS = 30;

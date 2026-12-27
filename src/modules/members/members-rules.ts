@@ -13,15 +13,20 @@ export function maskAccount(last4: string | null): string | null {
   return last4 ? `XXXX${last4}` : null;
 }
 
-export type RegistrationFeeSettings = { admissionFeePaise: number; shareValuePaise: number; firstCompulsoryDepositPaise: number; passbookFeePaise: number };
+export type FeeAmounts = { registrationFeePaise: number; monthlyDepositPaise: number; firstCompulsoryDepositPaise: number; passbookFeePaise: number };
+/** Where each registration line goes: fee income, the member's savings, or the compulsory deposit. */
+export type FeeTarget = 'fee' | 'savings' | 'compulsory';
 
-/** The admission receipt lines (PRD §5.6): admission + n shares + first compulsory deposit + passbook & ID card. */
-export function registrationFees(shares: number, s: RegistrationFeeSettings) {
-  const lines = [
-    { code: 'admission', label: 'Admission fee', amountPaise: s.admissionFeePaise },
-    { code: 'shares', label: `Share capital (${shares} × ${rupees(s.shareValuePaise)})`, amountPaise: shares * s.shareValuePaise },
-    { code: 'first_cd', label: 'First compulsory deposit', amountPaise: s.firstCompulsoryDepositPaise },
-    { code: 'passbook', label: 'Passbook & ID card', amountPaise: s.passbookFeePaise },
+/**
+ * The registration receipt (upstream frontend Dec 2026, Fee Summary): registration fee + monthly deposit + first
+ * compulsory deposit + passbook & ID card, as typed by staff (0 allowed). No share capital.
+ */
+export function registrationFees(a: FeeAmounts) {
+  const lines: { code: string; label: string; amountPaise: number; target: FeeTarget }[] = [
+    { code: 'registration_fee', label: 'Registration fee', amountPaise: a.registrationFeePaise, target: 'fee' },
+    { code: 'monthly_deposit', label: 'Monthly deposit', amountPaise: a.monthlyDepositPaise, target: 'savings' },
+    { code: 'first_cd', label: 'First compulsory deposit', amountPaise: a.firstCompulsoryDepositPaise, target: 'compulsory' },
+    { code: 'passbook', label: 'Passbook & ID card', amountPaise: a.passbookFeePaise, target: 'fee' },
   ];
   return { lines, totalPaise: lines.reduce((n, l) => n + l.amountPaise, 0) };
 }

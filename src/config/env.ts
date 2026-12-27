@@ -35,6 +35,7 @@ export const envSchema = z
 
     LOGIN_MAX_FAILED_PASSWORDS: int(5, 1),
     LOGIN_LOCK_MINUTES: int(15, 1),
+    SIGN_IN_LIMIT_PER_15_MIN: int(60, 1), // requests per IP address on the sign-in endpoints
 
     OTP_PROVIDER: z.enum(['mock', 'email']).default('mock'),
     OTP_MOCK_CODE: z.string().regex(/^\d{6}$/, 'must be exactly 6 digits').default('123456'),
@@ -49,6 +50,9 @@ export const envSchema = z
     SMTP_USER: z.string().default(''),
     SMTP_PASSWORD: z.string().default(''),
     MAIL_FROM: z.string().default('JSK Society <no-reply@jsk.local>'),
+    // smtp = SMTP_* (Mailpit locally, any SMTP relay); brevo = Brevo's web API with BREVO_API_KEY (DEC-17)
+    MAIL_DRIVER: z.enum(['smtp', 'brevo']).default('smtp'),
+    BREVO_API_KEY: z.string().default(''),
 
     SWAGGER_ENABLED: bool.default(true),
 
@@ -75,12 +79,17 @@ export const envSchema = z
     S3_ENDPOINT: z.string().url('must be a URL like http://localhost:9090').optional(), // empty for AWS; S3Mock/other S3-compatible servers only
     S3_FORCE_PATH_STYLE: bool.default(false), // true for S3Mock
     // Empty = the AWS default credential chain (the EC2 instance role in production: no keys on disk).
+    // A test deployment without S3: keep uploads and report files on the server's disk (STORAGE_LOCAL_DIR). Back it up.
+    STORAGE_ALLOW_LOCAL_IN_PRODUCTION: bool.default(false),
     S3_ACCESS_KEY_ID: z.string().optional(),
     S3_SECRET_ACCESS_KEY: z.string().optional(),
   })
   .superRefine((env, ctx) => {
     if (env.STORAGE_DRIVER === 's3' && !env.S3_BUCKET) {
       ctx.addIssue({ code: 'custom', path: ['S3_BUCKET'], message: 'is required when STORAGE_DRIVER=s3' });
+    }
+    if (env.MAIL_DRIVER === 'brevo' && !env.BREVO_API_KEY) {
+      ctx.addIssue({ code: 'custom', path: ['BREVO_API_KEY'], message: 'is required when MAIL_DRIVER=brevo' });
     }
     if (!!env.S3_ACCESS_KEY_ID !== !!env.S3_SECRET_ACCESS_KEY) {
       ctx.addIssue({ code: 'custom', path: ['S3_SECRET_ACCESS_KEY'], message: 'set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or neither (instance role)' });
@@ -92,7 +101,7 @@ export const envSchema = z
       if (!env.COOKIE_SECURE) {
         ctx.addIssue({ code: 'custom', path: ['COOKIE_SECURE'], message: 'must be true in production (HTTPS only)' });
       }
-      if (env.STORAGE_DRIVER === 'local') {
+      if (env.STORAGE_DRIVER === 'local' && !env.STORAGE_ALLOW_LOCAL_IN_PRODUCTION) {
         ctx.addIssue({ code: 'custom', path: ['STORAGE_DRIVER'], message: 'local file storage is for development; use s3 in production (docs/AWS-SETUP.md)' });
       }
       if (env.FIELD_ENCRYPTION_KEY === DEV_FIELD_KEY) {

@@ -60,8 +60,8 @@ describe('Day book and day end', () => {
     meenaCookie = await signIn(t, 'meena.k');
     rahulCookie = await signIn(t, 'rahul.s');
     const f = factories(t.db, ref);
-    const ramesh = await f.member({ name: 'Ramesh Kumar Gupta', no: 'JSV-M-0412' });
-    const kavita = await f.member({ name: 'Kavita Rani', no: 'JSV-M-1019' });
+    const ramesh = await f.member({ name: 'Ramesh Kumar Gupta', no: '100412' });
+    const kavita = await f.member({ name: 'Kavita Rani', no: '101019' });
     await f.account(ramesh.id, { product: 'SB', balance: 10_000, no: 'SB-0412' });
     await f.account(kavita.id, { product: 'RD', balance: 0, no: 'RD-1019-01' });
     await f.account(kavita.id, { product: 'SB', balance: 1_00_000, no: 'SB-1019' });
@@ -95,7 +95,7 @@ describe('Day book and day end', () => {
     expect(r.body.entries[0]).toMatchObject({
       time: '10:02 AM',
       voucher: 'RCPT-2026-27-000002',
-      member: { memberNo: 'JSV-M-1019', fullName: 'Kavita Rani' },
+      member: { memberNo: '101019', fullName: 'Kavita Rani' },
       head: 'Recurring deposits',
       detail: 'RD instalment',
       mode: 'cash',

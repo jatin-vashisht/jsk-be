@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { ReferenceIds } from '../src/db/seed/reference';
 import { auditLog } from '../src/modules/audit/audit.schema';
 import { transactions } from '../src/modules/cash/cash.schema';
+import { members } from '../src/modules/members/members.schema';
 import { createTestApp, type TestApp } from './helpers/app';
 import { resetDb } from './helpers/db';
 import { limitsNotEnforced } from './helpers/limits';
@@ -26,15 +27,17 @@ describe('Transactions register and receipts', () => {
     await limitsNotEnforced(t.db);
     cashier = await createStaff(t.db, ref, { role: 'CASHIER', username: 'meena.k', branch: 'BADLI' });
     await factories(t.db, ref).member({ name: 'Ramesh Kumar Gupta' });
-    await factories(t.db, ref).member({ name: 'Sunita Devi', no: 'JSV-M-1002', status: 'pending_approval', kyc: 'pending' });
+    const sunita = await factories(t.db, ref).member({ name: 'Sunita Devi', no: '101002', status: 'pending_approval', kyc: 'pending' });
+    // The registration receipt as typed on the form: fee ₹100, monthly deposit ₹100 (savings), first CD ₹500, passbook ₹50.
+    await t.db.update(members).set({ registrationFeePaise: 100_00, monthlyDepositPaise: 100_00, firstCompulsoryDepositPaise: 500_00, passbookFeePaise: 50_00 }).where(eq(members.id, sunita.id));
     t.clock.set('2026-10-01T11:00:00+05:30');
     cookie = await signIn(t, 'meena.k');
-    await post('/accounts', { memberNo: 'JSV-M-1001', product: 'SB', openingDepositPaise: 80_000_00, mode: 'cheque', reference: '000111' }).expect(201); // TXN-200001 (October)
+    await post('/accounts', { memberNo: '101001', product: 'SB', openingDepositPaise: 80_000_00, mode: 'cheque', reference: '000111' }).expect(201); // TXN-200001 (October)
     t.clock.set('2026-11-12T11:00:00+05:30');
     cookie = await signIn(t, 'meena.k');
     await post('/transactions', { kind: 'deposit', accountNo: 'SB-1001', amountPaise: 2_000_00, mode: 'upi', reference: 'UPI-445566' }).expect(201); // TXN-200002
     await post('/transactions', { kind: 'withdrawal', accountNo: 'SB-1001', amountPaise: 1_000_00, mode: 'cash', remarks: 'Household' }).expect(201); // TXN-200003
-    await post('/members/JSV-M-1002/fees', { mode: 'cash' }).expect(201); // TXN-200004…7 on RCPT-2026-27-000003
+    await post('/members/101002/fees', { mode: 'cash' }).expect(201); // TXN-200004…7 on RCPT-2026-27-000003
     await post('/transactions', { kind: 'withdrawal', accountNo: 'SB-1001', amountPaise: 60_000_00, mode: 'neft', reference: 'NEFT-0099' }).expect(202); // TXN-200008, pending
   });
 
@@ -56,13 +59,13 @@ describe('Transactions register and receipts', () => {
       direction: 'out',
       status: 'pending_countersign',
       statusLabel: 'Awaiting countersign',
-      member: { memberNo: 'JSV-M-1001', fullName: 'Ramesh Kumar Gupta' },
+      member: { memberNo: '101001', fullName: 'Ramesh Kumar Gupta' },
       account: { accountNo: 'SB-1001', product: 'SB' },
       loanNo: null,
       postedBy: { staffNo: cashier.staffNo, fullName: cashier.fullName, role: 'Cashier' },
       branch: { name: 'Badli Branch' },
     });
-    expect(body.items.find((i: { txnNo: string }) => i.txnNo === 'TXN-200005')).toMatchObject({ type: 'share', typeLabel: 'Share Capital', account: { accountNo: 'SH-1002', product: 'SHARE' }, receiptNo: 'RCPT-2026-27-000003' });
+    expect(body.items.find((i: { txnNo: string }) => i.txnNo === 'TXN-200005')).toMatchObject({ type: 'deposit', account: { accountNo: 'SB-1002', product: 'SB' }, receiptNo: 'RCPT-2026-27-000003' });
     // 80,000 + 2,000 − 1,000 + 750 (fees); the pending withdrawal isn't money yet.
     expect(body.netPaise).toBe(81_750_00);
     expect((await get('/transactions?period=all&page=2&pageSize=10').expect(200)).body.items).toHaveLength(0);
@@ -73,7 +76,7 @@ describe('Transactions register and receipts', () => {
     expect((await get('/transactions?period=today').expect(200)).body.total).toBe(7);
     expect((await get('/transactions?period=7d').expect(200)).body.total).toBe(7);
     const typed = async (type: string) => (await get(`/transactions?period=all&type=${type}`).expect(200)).body.total;
-    expect([await typed('deposit'), await typed('withdrawal'), await typed('fee'), await typed('share'), await typed('emi')]).toEqual([3, 2, 2, 1, 0]);
+    expect([await typed('deposit'), await typed('withdrawal'), await typed('fee'), await typed('share'), await typed('emi')]).toEqual([4, 2, 2, 0, 0]);
     const moded = async (mode: string) => (await get(`/transactions?period=all&mode=${mode}`).expect(200)).body.total;
     expect([await moded('cash'), await moded('upi'), await moded('cheque'), await moded('neft')]).toEqual([5, 1, 1, 1]);
     const status = async (s: string) => (await get(`/transactions?period=all&status=${s}`).expect(200)).body;
@@ -85,7 +88,7 @@ describe('Transactions register and receipts', () => {
     expect(await q('txn-200002')).toBe(1);
     expect(await q('sb-1001')).toBe(4);
     expect(await q('sunita')).toBe(4);
-    expect(await q('JSV-M-1001')).toBe(4);
+    expect(await q('101001')).toBe(4);
     expect(await q('NEFT-0099')).toBe(1);
     expect(await q('100%')).toBe(0);
     const net = await get('/transactions?period=all&type=withdrawal').expect(200);
@@ -126,16 +129,16 @@ describe('Transactions register and receipts', () => {
       duplicate: true,
       status: 'completed',
       mode: 'cash',
-      member: { memberNo: 'JSV-M-1002', fullName: 'Sunita Devi' },
+      member: { memberNo: '101002', fullName: 'Sunita Devi' },
       totalPaise: 750_00,
       postedBy: { fullName: cashier.fullName },
       branch: { name: 'Badli Branch' },
     });
     expect(body.lines.map((l: { label: string; amountPaise: number; accountNo: string | null }) => [l.label, l.accountNo, l.amountPaise])).toEqual([
-      ['Admission fee · JSV-M-1002', null, 100_00],
-      ['Share capital (1 × ₹100) · JSV-M-1002', 'SH-1002', 100_00],
-      ['First compulsory deposit · JSV-M-1002', 'CD-1002', 500_00],
-      ['Passbook & ID card · JSV-M-1002', null, 50_00],
+      ['Registration fee · 101002', null, 100_00],
+      ['Monthly deposit · 101002', 'SB-1002', 100_00],
+      ['First compulsory deposit · 101002', 'CD-1002', 500_00],
+      ['Passbook & ID card · 101002', null, 50_00],
     ]);
     const [audit] = await t.db.select().from(auditLog).where(eq(auditLog.action, 'receipt.reprinted'));
     expect(audit).toMatchObject({ actorId: cashier.id, recordId: 'RCPT-2026-27-000003' });
@@ -151,7 +154,7 @@ describe('Transactions register and receipts', () => {
     const lines = res.text.trim().split('\n');
     expect(lines[0]).toBe('Date,Time,Txn ID,Receipt,Type,Member ID,Member,Account / loan,Mode,Reference,Amount (₹),Status,Posted by');
     expect(lines).toHaveLength(3);
-    expect(lines[2]).toBe(`2026-11-12,11:00 AM,TXN-200003,PAY-2026-27-000001,Withdrawal,JSV-M-1001,Ramesh Kumar Gupta,SB-1001,cash,,-1000,Paid out,${cashier.fullName}`);
+    expect(lines[2]).toBe(`2026-11-12,11:00 AM,TXN-200003,PAY-2026-27-000001,Withdrawal,101001,Ramesh Kumar Gupta,SB-1001,cash,,-1000,Paid out,${cashier.fullName}`);
   });
 
   it('a countersigned withdrawal shows who countersigned it; system entries have no member or staff', async () => {
@@ -170,7 +173,7 @@ describe('Transactions register and receipts', () => {
     expect(body.items[0]).toMatchObject({ txnNo: 'TXN-300001', typeLabel: 'Interest Credit', member: null, account: null, postedBy: null, receiptNo: null });
     const csv = (await get('/transactions/export.csv?period=all').expect(200)).text.trim().split('\n');
     expect(csv).toHaveLength(10);
-    expect(csv.find((l) => l.includes('TXN-200004'))).toMatch(/,Fee,JSV-M-1002,Sunita Devi,,cash,,100,Received,/);
+    expect(csv.find((l) => l.includes('TXN-200004'))).toMatch(/,Fee,101002,Sunita Devi,,cash,,100,Received,/);
     expect(csv.find((l) => l.includes('TXN-300001'))).toBe('2026-11-12,11:00 AM,TXN-300001,,Interest Credit,,,,system,,25,Received,');
   });
 

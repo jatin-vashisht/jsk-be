@@ -60,7 +60,7 @@ export class GuarantorCheckQueryDto extends createZodDto(
 
 // ── Responses (Swagger) ─────────────────────────────────────────────────────────────────────────
 const money = z.number().int();
-const quote = z.object({ emiPaise: money, totalPayablePaise: money, totalInterestPaise: money, feePaise: money, sharesPaise: money, netPaise: money });
+const quote = z.object({ emiPaise: money, totalPayablePaise: money, totalInterestPaise: money, feePaise: money, netPaise: money });
 const health = z.object({ status: z.enum(['regular', 'due_soon', 'overdue', 'npa']), daysOverdue: z.number().int() }).nullable();
 const item = z.object({
   loanNo: z.string(),
@@ -86,7 +86,6 @@ export class LoanFormOptionsDto extends createZodDto(
     schemes: z.array(z.object({ code: z.string(), name: z.string(), rateBp: z.number().int(), maxAmountPaise: money, tenuresMonths: z.array(z.number().int()), guarantorsRequired: z.number().int() })),
     emiDays: z.array(z.number().int()),
     processingFee: z.object({ bp: z.number().int(), minPaise: money }),
-    shareTopUp: z.object({ shares: z.number().int(), valuePaise: money }),
     guarantorBlockPct: z.number(),
     maxGuarantees: z.number().int(),
     minAmountPaise: money,
@@ -100,7 +99,6 @@ export class EligibilityDto extends createZodDto(
     compulsoryPaise: money,
     depositsPaise: money,
     freePaise: money,
-    shares: z.number().int(),
     runningLoan: z.string().nullable(),
     lastClosedOn: z.string().nullable(),
     eligibleUpToPaise: money.describe('3.5 × deposits (the scheme maximum also applies)'),
@@ -146,7 +144,6 @@ export class IssuedDto extends createZodDto(
     txnNo: z.string(),
     principalPaise: money,
     feePaise: money,
-    sharesPaise: money,
     netPaise: money,
     account: z.object({ accountNo: z.string(), balanceAfterPaise: money }).nullable(),
     firstDueDate: z.string(),
@@ -175,7 +172,7 @@ export class LoanDetailDto extends createZodDto(
     decisionReason: z.string().nullable(),
     payoutMode: z.string().nullable(),
     quote,
-    deducted: z.object({ feePaise: money, sharesPaise: money, netPaise: money }).nullable(),
+    deducted: z.object({ feePaise: money, netPaise: money }).nullable(),
     blockPerGuarantorPaise: money,
     borrowerSavings: z.object({ accountNo: z.string(), balancePaise: money }).nullable(),
     guarantors: z.array(

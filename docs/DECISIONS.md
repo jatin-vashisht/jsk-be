@@ -351,3 +351,31 @@ owner or the society to choose.
 **What the code needs for it** (tracked in `TRACKER.md`): a Brevo API mail driver; SSL and resilient
 connections for Neon (SKIP-INFRA-5); a production first-run command (with an opt-in demo-data mode for this
 test); request rate limits on sign-in; production process set-up on the EC2.
+
+## DEC-18 · Following the society's new rules from the upstream frontend (27 Dec 2026)
+
+**What.** The 12 upstream frontend commits (Orgits/JSKCRM, to f349c66) changed society rules. The backend now
+follows them exactly, so the screens and the ledger agree to the rupee (spec: `docs/specs/upstream-sync-2026-12.md`):
+- **Account numbers** replace member IDs: "10" + the 4-digit member number (`JSV-M-0412` → `100412`, migration 0017).
+- **1.5 % a month on the reducing balance** for every scheme; quotes add up the schedule.
+- **A one-off late fee** (0.25 % of the EMI after 15 days) replaces penal interest; payments clear it first.
+- **Part-payment** (lower EMI or shorter loan) and **top-up** (super admin approves with a code), recorded in
+  `loan_changes`; the unpaid EMIs are worked out again with the same maths as `lib/loan.ts`.
+- **No share capital**: no share accounts, no shares bought from loans, no share capital register. Old share accounts
+  and ledger lines stay as history.
+- **One registration form with the receipt**: every amount typed by staff (0 allowed); the monthly deposit opens the
+  savings account, the first compulsory deposit the CD account; up to 4 nominees, introducer, current address, home
+  location, optional PAN (Form 60) and bank.
+- New reads for new screens: the loan ledger page and the dashboard's "Reports at a glance".
+
+**Why.**
+- *Merge first, then deploy* was the owner's choice (DEC-17): the owner's testing should cover the rules the society
+  actually uses.
+- *Copy the frontend's maths, not approximate it:* the screens preview part-payments and top-ups themselves; any
+  difference of a rupee between preview and receipt would look like an error. The backend tests use the frontend's own
+  figures (LN-2025-0612: ₹5,423 EMI, ₹4,205 after a ₹20,000 part-payment, ₹5,028 after a ₹50,000 top-up).
+- *Keep history instead of rewriting it:* the ledger is append-only, so past penal income keeps its own head and past
+  share capital stays where it is.
+
+**Assumptions to confirm** are A86–A93 in `TRACKER.md` (e.g. the monthly deposit opening savings, no part-payment while
+an EMI is due, top-up payout only to savings).

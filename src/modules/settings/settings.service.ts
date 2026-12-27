@@ -71,8 +71,8 @@ export class SettingsService {
       loanSchemes: loans,
       depositSchemes: deposits,
       fees: {
-        admissionFeePaise: row.admissionFeePaise,
-        shareValuePaise: row.shareValuePaise,
+        registrationFeePaise: row.registrationFeePaise,
+        monthlyDepositPaise: row.monthlyDepositPaise,
         firstCompulsoryDepositPaise: row.firstCompulsoryDepositPaise,
         passbookFeePaise: row.passbookFeePaise,
         loanProcessingFeeBp: row.loanProcessingFeeBp,

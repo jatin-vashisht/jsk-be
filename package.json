@@ -13,6 +13,8 @@
     "start": "node dist/main.js",
     "worker": "node dist/worker.js",
     "storage:check": "tsx src/scripts/storage-check.ts",
+    "setup": "tsx src/scripts/setup.ts",
+    "setup:prod": "node dist/scripts/setup.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",

@@ -31,9 +31,9 @@ describe('Audit log, search and help desk', () => {
     await createStaff(t.db, ref, { role: 'BRANCH_MANAGER', username: 'priya.s', branch: 'BADLI' });
     for (const u of ['krishna.v', 'meena.k', 'pooja.r', 'priya.s']) cookies[u] = await signIn(t, u);
     const f = factories(t.db, ref);
-    const ramesh = await f.member({ name: 'Ramesh Kumar Gupta', no: 'JSV-M-0412' });
+    const ramesh = await f.member({ name: 'Ramesh Kumar Gupta', no: '100412' });
     await f.account(ramesh.id, { product: 'SB', balance: 10_000, no: 'SB-0412' });
-    const other = await f.member({ name: 'Rameshwar Dayal', no: 'JSV-M-1077', branch: 'BADLI' });
+    const other = await f.member({ name: 'Rameshwar Dayal', no: '101077', branch: 'BADLI' });
     await f.account(other.id, { product: 'RD', balance: 3_000, no: 'RD-1077-01', branch: 'BADLI' });
     await f.loan(ramesh.id, { issuedOn: '2026-10-12', firstDue: '2026-11-05' });
   });
@@ -85,7 +85,7 @@ describe('Audit log, search and help desk', () => {
       const r = await get('krishna.v', '/search?q=ramesh').expect(200);
       expect(r.body.counts).toEqual({ Members: 2, Loans: 1, Transactions: 1, Accounts: 2 });
       expect(r.body.total).toBe(6);
-      expect(r.body.groups.Members[0]).toMatchObject({ group: 'Members', id: 'JSV-M-0412', title: 'Ramesh Kumar Gupta', href: '/members/JSV-M-0412', badge: { label: 'Active', tone: 'success' } });
+      expect(r.body.groups.Members[0]).toMatchObject({ group: 'Members', id: '100412', title: 'Ramesh Kumar Gupta', href: '/members/100412', badge: { label: 'Active', tone: 'success' } });
       expect(r.body.groups.Members[0].cols[0]).toMatch(/^\+91 \d{5} \d{5}$/);
       expect(r.body.groups.Loans[0]).toMatchObject({ title: 'LN-2026-0001', name: 'Ramesh Kumar Gupta', href: '/loans/LN-2026-0001', badge: { label: 'Active' } });
       expect(r.body.groups.Transactions[0]).toMatchObject({ id: d.body.txnNo, title: `${d.body.receiptNo} · Deposit`, amount: { value: '₹1,500', tone: 'success' }, badge: { label: 'Received' }, date: '2026-11-12' });
@@ -94,10 +94,10 @@ describe('Audit log, search and help desk', () => {
       expect((await get('krishna.v', `/search?q=${d.body.receiptNo}`).expect(200)).body.counts.Transactions).toBe(1);
       expect((await get('krishna.v', '/search?q=UPI-4455').expect(200)).body.counts.Transactions).toBe(1);
       expect((await get('krishna.v', '/search?q=LN-2026-0001').expect(200)).body.counts.Loans).toBe(1);
-      expect((await get('krishna.v', '/search?q=RD-1077').expect(200)).body.groups.Accounts[0]).toMatchObject({ href: '/members/JSV-M-1077/passbook' });
-      const [m] = (await get('krishna.v', '/search?q=JSV-M-0412').expect(200)).body.groups.Members;
+      expect((await get('krishna.v', '/search?q=RD-1077').expect(200)).body.groups.Accounts[0]).toMatchObject({ href: '/members/101077/passbook' });
+      const [m] = (await get('krishna.v', '/search?q=100412').expect(200)).body.groups.Members;
       const mob = m.cols[0].replace(/\D/g, '').slice(2);
-      expect((await get('krishna.v', `/search?q=${mob.slice(-6)}`).expect(200)).body.groups.Members[0].id).toBe('JSV-M-0412');
+      expect((await get('krishna.v', `/search?q=${mob.slice(-6)}`).expect(200)).body.groups.Members[0].id).toBe('100412');
       expect((await get('krishna.v', '/search?q=ramesh&branch=BADLI').expect(200)).body.counts).toMatchObject({ Members: 1, Accounts: 1 });
       expect((await get('krishna.v', '/search?q=ramesh&type=members').expect(200)).body.groups.Loans).toEqual([]);
       expect((await get('krishna.v', '/search?q=ramesh&type=members').expect(200)).body.counts.Loans).toBe(1);

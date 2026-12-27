@@ -20,7 +20,7 @@ export class ReportsController {
 
   @Get()
   @RequirePermissions('reports.view')
-  @ApiOperation({ summary: 'The report library: 16 reports by category, where each opens, what its download asks for, and the last run' })
+  @ApiOperation({ summary: 'The report library: 15 reports by category, where each opens, what its download asks for, and the last run' })
   @ApiOkResponse({ type: CatalogueDto })
   catalogue() {
     return this.reports.catalogue();

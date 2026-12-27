@@ -243,7 +243,7 @@ describe('Dashboard', () => {
         ['EMI Repayment', 'Partial', 'cash'],
       ]);
       const fee = res.body.items[1];
-      expect(fee).toMatchObject({ type: 'fee', direction: 'in', amountPaise: rs(750), status: 'completed', member: { memberNo: expect.stringMatching(/^JSV-M-/), name: 'Mohd. Arif Khan' } });
+      expect(fee).toMatchObject({ type: 'fee', direction: 'in', amountPaise: rs(750), status: 'completed', member: { memberNo: expect.stringMatching(/^10\d{4}$/), name: 'Mohd. Arif Khan' } });
       expect(new Date(fee.at).toISOString()).toBe('2026-11-12T05:30:00.000Z');
       expect(res.body.items[0]).toMatchObject({ type: 'disbursal', direction: 'out', amountPaise: rs(12_000) });
     });

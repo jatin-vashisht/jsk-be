@@ -8,15 +8,15 @@ describe('member rules', () => {
     expect(maskAccount(null)).toBeNull();
   });
 
-  it('lists the registration fees from the society settings', () => {
-    const fees = registrationFees(3, { admissionFeePaise: 150_00, shareValuePaise: 100_00, firstCompulsoryDepositPaise: 500_00, passbookFeePaise: 50_00 });
-    expect(fees.lines.map((l) => [l.label, l.amountPaise])).toEqual([
-      ['Admission fee', 150_00],
-      ['Share capital (3 × ₹100)', 300_00],
-      ['First compulsory deposit', 500_00],
-      ['Passbook & ID card', 50_00],
+  it('the registration receipt lists the amounts typed on the form (no share capital); 0 stays a line', () => {
+    const fees = registrationFees({ registrationFeePaise: 0, monthlyDepositPaise: 1_000_00, firstCompulsoryDepositPaise: 500_00, passbookFeePaise: 50_00 });
+    expect(fees.lines.map((l) => [l.label, l.amountPaise, l.target])).toEqual([
+      ['Registration fee', 0, 'fee'],
+      ['Monthly deposit', 1_000_00, 'savings'],
+      ['First compulsory deposit', 500_00, 'compulsory'],
+      ['Passbook & ID card', 50_00, 'fee'],
     ]);
-    expect(fees.totalPaise).toBe(1_000_00);
+    expect(fees.totalPaise).toBe(1_550_00); // the frame's Fee Summary: ₹1,550
   });
 
   it('turns the Joined filter into dates', () => {

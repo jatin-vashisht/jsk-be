@@ -26,8 +26,8 @@ describe('Society settings', () => {
     address: 'Plot 12, Main Road, Badli, Delhi – 110042',
   });
   const fees = () => ({
-    admissionFeePaise: 100_00,
-    shareValuePaise: 100_00,
+    registrationFeePaise: 0,
+    monthlyDepositPaise: 1_000_00,
     firstCompulsoryDepositPaise: 500_00,
     passbookFeePaise: 50_00,
     loanProcessingFeeBp: 100,
@@ -222,7 +222,7 @@ describe('Society settings', () => {
       const prefs = await t.request().get('/api/v1/me/notification-preferences').set('Cookie', adminCookie).expect(200);
       expect(prefs.body.events[3].label).toBe('Large withdrawal (over ₹50,000)');
       const opts = await t.request().get('/api/v1/members/form-options').set('Cookie', adminCookie).expect(200);
-      expect(opts.body.fees).toEqual({ admissionFeePaise: 100_00, shareValuePaise: 100_00, firstCompulsoryDepositPaise: 500_00, passbookFeePaise: 50_00 });
+      expect(opts.body.fees).toEqual({ registrationFeePaise: 0, monthlyDepositPaise: 1_000_00, firstCompulsoryDepositPaise: 500_00, passbookFeePaise: 50_00 });
     });
 
     it('"last changed by" is empty if that staff record is gone', async () => {
@@ -234,13 +234,13 @@ describe('Society settings', () => {
 
   describe('PATCH: fees, member notifications, security, target', () => {
     it('saves fees and checks their ranges', async () => {
-      const { body } = await patch({ fees: { ...fees(), admissionFeePaise: 150_00, loanProcessingFeeBp: 150, lateFeeBp: 50, lateFeeGraceDays: 10 } }).expect(200);
-      expect(body.fees).toMatchObject({ admissionFeePaise: 150_00, loanProcessingFeeBp: 150, lateFeeBp: 50, lateFeeGraceDays: 10 });
+      const { body } = await patch({ fees: { ...fees(), registrationFeePaise: 150_00, loanProcessingFeeBp: 150, lateFeeBp: 50, lateFeeGraceDays: 10 } }).expect(200);
+      expect(body.fees).toMatchObject({ registrationFeePaise: 150_00, loanProcessingFeeBp: 150, lateFeeBp: 50, lateFeeGraceDays: 10 });
 
-      const bad = await patch({ fees: { ...fees(), shareValuePaise: 0, passbookFeePaise: 50_50, loanProcessingFeeBp: 1100, lateFeeBp: 600, lateFeeGraceDays: 61, admissionFeePaise: -100 } }).expect(400);
+      const bad = await patch({ fees: { ...fees(), monthlyDepositPaise: 1_00_000_01_00, passbookFeePaise: 50_50, loanProcessingFeeBp: 1100, lateFeeBp: 600, lateFeeGraceDays: 61, registrationFeePaise: -100 } }).expect(400);
       expect(bad.body.fieldErrors).toEqual({
-        'fees.admissionFeePaise': "Can't be negative",
-        'fees.shareValuePaise': 'A share must be worth at least ₹1',
+        'fees.registrationFeePaise': "Can't be negative",
+        'fees.monthlyDepositPaise': 'Up to ₹1,00,000',
         'fees.passbookFeePaise': 'Whole rupees only',
         'fees.loanProcessingFeeBp': 'Up to 10%',
         'fees.lateFeeBp': 'Up to 5% of the EMI',

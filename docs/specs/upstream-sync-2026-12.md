@@ -35,9 +35,9 @@ server agree to the rupee. Work items are ticked here as they land; skips and as
 - [x] **W2 Part-payment (R4):** `GET /loans/:no/part-payment/quote`, `POST /loans/:no/part-payments`; replaces the unpaid instalments; ledger Dr cash/savings, Cr loan principal; work limit for cash; receipt.
 - [x] **W3 Top-up (R5):** request / approve (step-up OTP, super admin) / cancel; extra liens; payout to savings less the fee; new schedule; notifications to approvers.
 - [x] **W4 Loan ledger report** in the report library, with CSV (`GET /reports/loan-ledger?scheme=` for the page).
-- [ ] **W5 Account numbers (R1):** new format, migration of existing rows, search, files owner parsing, seed.
-- [ ] **W6 Registration v2 (R7):** new columns and nominee guardian; typed fees stored with the member and used by fee collection; introducer; location.
-- [ ] **W7 Share capital removed (R6).**
+- [x] **W5 Account numbers (R1):** new format, migration of existing rows, search, files owner parsing, seed.
+- [x] **W6 Registration v2 (R7):** new columns and nominee guardian; typed fees stored with the member and used by fee collection; introducer; location.
+- [x] **W7 Share capital removed (R6).** (Past share accounts and the SHARE ledger head stay for history.)
 - [x] **W8 Dashboard "Reports at a glance"** endpoint (`GET /dashboard/reports-glance`).
 - [ ] **W9 Frontend merge** of the 12 commits (32 conflicted files) and wiring of the new screens; lint, typecheck, tests, build; browser run per role.
 

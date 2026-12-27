@@ -19,7 +19,7 @@ import { branches } from '../settings/settings.schema';
 import { SocietyPolicy } from '../settings/society-policy';
 import { StaffService } from '../staff/staff.service';
 import type { ListMembersQuery, RegisterMemberInput, UpdateMemberInput } from './members.dto';
-import { activityTitle, EDITABLE_FIELDS, EDITABLE_ORDER, isNewMember, joinedRange, LOAN_STATUS_TEXT, maskAccount, maskPan, registrationFees, type EditableField } from './members-rules';
+import { activityTitle, EDITABLE_FIELDS, EDITABLE_ORDER, isNewMember, joinedRange, LOAN_STATUS_TEXT, maskAccount, maskPan, registrationFees, type EditableField, type FeeAmounts } from './members-rules';
 import { memberBankAccounts, memberChanges, memberNominees, members, type MemberStatus } from './members.schema';
 
 type Meta = { ip?: string | null; userAgent?: string | null; sessionId?: string | null };
@@ -27,7 +27,7 @@ type Member = typeof members.$inferSelect;
 
 const CURRENT: MemberStatus[] = ['active', 'pending_approval', 'dormant'];
 const RUNNING_LOANS = ['draft', 'block_pending', 'pending_approval', 'ready_to_issue', 'active'];
-const PRODUCT_ORDER = ['SB', 'CD', 'RD', 'FD', 'SHARE'];
+const PRODUCT_ORDER = ['SB', 'CD', 'RD', 'FD', 'SHARE']; // SHARE: accounts opened before the society dropped share capital
 const STATUS_LABEL: Record<MemberStatus, string> = { active: 'Active', pending_approval: 'Pending approval', dormant: 'Dormant', deactivated: 'Deactivated', rejected: 'Rejected' };
 const KYC_LABEL = { verified: 'Verified', pending: 'Pending', rekyc_due: 'Re-KYC due' } as const;
 const RELATION_LABEL = { spouse: 'Spouse', son: 'Son', daughter: 'Daughter', father: 'Father', mother: 'Mother', sibling: 'Brother / Sister', other: 'Other' } as const;
@@ -81,11 +81,13 @@ export class MembersService {
 
   // ── Form options and registration ──────────────────────────────────────────────────────────
   private async nextMemberNo(tx: DbOrTx = this.db): Promise<string> {
-    const [r] = await this.rows<{ next: number }>(sql`select coalesce(max(substring(member_no from 7)::int), 1000) + 1 as next from ${members} where member_no ~ '^JSV-M-[0-9]+$'`, tx);
-    return `JSV-M-${String(r.next).padStart(4, '0')}`;
+    // Account number = "10" + the 4-digit member number (member 0412 → 100412; upstream frontend, Dec 2026).
+    const [r] = await this.rows<{ next: number }>(sql`select coalesce(max(substring(member_no from 3)::int), 0) + 1 as next from ${members} where member_no ~ '^10[0-9]{4,}$'`, tx);
+    return `10${String(r.next).padStart(4, '0')}`;
   }
 
   async formOptions() {
+    const branchRows = await this.db.select({ code: branches.code, name: branches.name }).from(branches).where(eq(branches.kind, 'office')).orderBy(asc(branches.sortOrder));
     return {
       nextMemberNo: await this.nextMemberNo(),
       states: [...INDIAN_STATES],
@@ -94,23 +96,45 @@ export class MembersService {
         { value: 'ordinary', label: 'Ordinary', description: 'Voting rights; deposits and loans' },
         { value: 'nominal', label: 'Nominal', description: 'Deposits only; no voting' },
       ],
+      branches: branchRows,
       fees: await this.policy.registrationFees(),
     };
   }
 
+  /**
+   * Register new member (upstream frontend Dec 2026, Figma 11-335): every section of the form in one go, and the
+   * registration receipt with it (fees as typed by staff). Staff who can't take cash register the member and leave
+   * a cash receipt to the counter (`POST /members/:no/fees`).
+   */
   async register(input: RegisterMemberInput, actor: AuthContext, meta: Meta) {
     const today = this.clock.today();
-    if (ageOn(input.dateOfBirth, today) < 18) throw new FieldErrors({ dateOfBirth: 'Member must be 18 or older' });
-    const aadhaarHash = this.cipher.hash(input.aadhaar);
-    const panHash = this.cipher.hash(input.pan);
+    const errors: Record<string, string> = {};
+    if (ageOn(input.dateOfBirth, today) < 18) errors.dateOfBirth = 'Member must be 18 or older';
+    if (input.admissionDate > today) errors.admissionDate = "The date of admission can't be in the future";
+    input.nominees.forEach((x, i) => {
+      if (ageOn(x.dateOfBirth, today) < 18 && !x.guardianName) errors[`nominees.${i}.guardianName`] = 'Enter a guardian — the nominee is under 18';
+    });
+    const [introducer] = await this.db.select().from(members).where(eq(members.memberNo, input.introducer)).limit(1);
+    if (!introducer || introducer.status !== 'active') errors.introducer = introducer ? `${introducer.fullName} isn't an active member` : `No member ${input.introducer}`;
+    const [branch] = input.branch ? await this.db.select({ id: branches.id }).from(branches).where(eq(branches.code, input.branch)).limit(1) : [{ id: actor.staff.branchId }];
+    if (!branch) errors.branch = 'Select branch';
+    if (Object.keys(errors).length) throw new FieldErrors(errors);
 
-    const memberNo = await this.db.transaction(async (tx) => {
+    const aadhaarHash = this.cipher.hash(input.aadhaar);
+    const panHash = input.pan ? this.cipher.hash(input.pan) : null;
+    const amounts = { registrationFeePaise: input.registrationFeePaise, monthlyDepositPaise: input.monthlyDepositPaise, firstCompulsoryDepositPaise: input.firstCompulsoryDepositPaise, passbookFeePaise: input.passbookFeePaise };
+    // A cash receipt needs cash permission; other modes need the reference (checked by the schema).
+    const collect = input.paymentMode !== 'cash' || actor.permissions.has('cash.post');
+
+    const done = await this.db.transaction(async (tx) => {
       // One registration at a time gets the next number (and sees the other's Aadhaar/PAN).
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('members.register'))`);
       const [dupAadhaar] = await tx.select({ no: members.memberNo }).from(members).where(eq(members.aadhaarHash, aadhaarHash)).limit(1);
       if (dupAadhaar) throw new FieldErrors({ aadhaar: `This Aadhaar is already registered (${dupAadhaar.no})` }, HttpStatus.CONFLICT);
-      const [dupPan] = await tx.select({ no: members.memberNo }).from(members).where(eq(members.panHash, panHash)).limit(1);
-      if (dupPan) throw new FieldErrors({ pan: `This PAN is already registered (${dupPan.no})` }, HttpStatus.CONFLICT);
+      if (panHash) {
+        const [dupPan] = await tx.select({ no: members.memberNo }).from(members).where(eq(members.panHash, panHash)).limit(1);
+        if (dupPan) throw new FieldErrors({ pan: `This PAN is already registered (${dupPan.no})` }, HttpStatus.CONFLICT);
+      }
 
       const no = await this.nextMemberNo(tx);
       const [m] = await tx
@@ -121,103 +145,156 @@ export class MembersService {
           fatherSpouseName: input.guardianName,
           dateOfBirth: input.dateOfBirth,
           gender: input.gender,
+          maritalStatus: input.maritalStatus,
           occupation: input.occupation,
+          monthlyIncome: input.monthlyIncome,
+          employer: input.employer,
           mobile: input.mobile,
+          altMobile: input.altMobile,
           email: input.email,
-          addressLine: input.addressLine,
-          locality: input.locality,
+          addressLine: input.house,
+          locality: input.street,
           city: input.city,
+          district: input.district,
           state: input.state,
           pinCode: input.pinCode,
+          landmark: input.landmark,
+          residenceType: input.residenceType,
+          currentAddressLine: input.sameAddress ? null : input.currentAddress,
+          currentCity: input.sameAddress ? null : input.currentCity,
+          currentPinCode: input.sameAddress ? null : input.currentPinCode,
+          homeLat: input.location?.lat ?? null,
+          homeLng: input.location?.lng ?? null,
+          homeAccuracyM: input.location?.accuracy ?? null,
+          homeLocatedAt: input.location ? new Date(input.location.capturedAt) : null,
+          homeMapsLink: input.mapsLink,
           aadhaarEnc: this.cipher.encrypt(input.aadhaar),
           aadhaarLast4: input.aadhaar.slice(-4),
           aadhaarHash,
-          panEnc: this.cipher.encrypt(input.pan),
-          panLast4: input.pan.slice(-4),
+          panEnc: input.pan ? this.cipher.encrypt(input.pan) : null,
+          panLast4: input.pan ? input.pan.slice(-4) : null,
           panHash,
+          form60: input.noPan || !input.pan,
+          extraIdType: input.extraIdType,
+          extraIdEnc: input.extraIdNumber ? this.cipher.encrypt(input.extraIdNumber) : null,
+          extraIdLast4: input.extraIdNumber ? input.extraIdNumber.slice(-4) : null,
+          upiId: input.upiId,
           membershipType: input.membershipType,
-          sharesApplied: input.shares,
+          sharesApplied: 0,
+          introducerMemberId: introducer.id,
+          compulsoryMonthlyPaise: input.compulsoryDepositPaise,
+          ...amounts,
           status: 'pending_approval',
           kycStatus: 'pending',
-          branchId: actor.staff.branchId,
-          joinedOn: today,
+          branchId: branch.id,
+          joinedOn: input.admissionDate,
           registeredByStaffId: actor.staff.id,
         })
-        .returning({ id: members.id });
-      await tx.insert(memberNominees).values({ memberId: m.id, name: input.nomineeName, relation: input.nomineeRelation, sharePct: 100 });
-      await tx.insert(memberBankAccounts).values({
-        memberId: m.id,
-        bankName: input.bankName,
-        ifsc: input.ifsc,
-        accountNoEnc: this.cipher.encrypt(input.bankAccount),
-        accountLast4: input.bankAccount.slice(-4),
-        validFrom: this.clock.now(),
-      });
+        .returning();
+      await tx.insert(memberNominees).values(input.nominees.map((x, i) => ({ memberId: m.id, name: x.name, relation: x.relation, dateOfBirth: x.dateOfBirth, mobile: x.mobile, sharePct: x.share, guardianName: x.guardianName, position: i })));
+      if (input.bankAccount && input.ifsc) {
+        await tx.insert(memberBankAccounts).values({
+          memberId: m.id,
+          bankName: input.bankName,
+          accountHolder: input.accountHolder,
+          accountType: input.accountType,
+          ifsc: input.ifsc,
+          accountNoEnc: this.cipher.encrypt(input.bankAccount),
+          accountLast4: input.bankAccount.slice(-4),
+          validFrom: this.clock.now(),
+        });
+      }
       await this.audit.record(
         {
           action: 'member.registered',
           module: 'members',
           actor: this.actor(actor),
           record: { type: 'member', id: no },
-          after: { memberNo: no, fullName: input.fullName, aadhaar: `XXXX XXXX ${input.aadhaar.slice(-4)}`, membershipType: input.membershipType, shares: input.shares },
+          after: { memberNo: no, fullName: input.fullName, aadhaar: `XXXX XXXX ${input.aadhaar.slice(-4)}`, membershipType: input.membershipType, introducer: input.introducer, nominees: input.nominees.length },
           request: meta,
         },
         tx,
       );
       if (input.documents) {
         const d = input.documents;
-        await this.files.link(tx, { member_photo: d.photo, member_signature: d.signature, member_aadhaar: d.aadhaar, member_pan: d.pan }, { type: 'member', id: m.id, no }, actor);
+        await this.files.link(
+          tx,
+          {
+            member_photo: d.photo,
+            member_signature: d.signature,
+            member_aadhaar: d.aadhaar,
+            member_pan: d.pan,
+            member_bank_proof: d.bankProof,
+            member_application: d.applicationForm,
+            member_address_proof: d.addressProof,
+            member_introducer: d.introducerDeclaration,
+          },
+          { type: 'member', id: m.id, no },
+          actor,
+        );
       }
       await this.notify.emit(tx, { type: 'member.registered', memberNo: no, memberName: input.fullName, byName: actor.staff.fullName });
-      return no;
+      const receipt = collect ? await this.postFees(tx, m, amounts, { mode: input.paymentMode, reference: input.paymentReference }, actor, meta) : null;
+      return { no, receipt };
     });
-    const fees = registrationFees(input.shares, await this.policy.registrationFees());
-    return { member: await this.profile(memberNo), fees, feesCollected: false };
+    const fees = registrationFees(amounts);
+    return { member: await this.profile(done.no), fees: { lines: fees.lines.map(({ target: _, ...l }) => l), totalPaise: fees.totalPaise }, feesCollected: !!done.receipt, receipt: done.receipt };
   }
 
-  // ── Registration fees (PRD §5.6 result screen, §6.3) ──────────────────────────────────────
+  // ── Registration fees ─────────────────────────────────────────────────────────────────────────
   /**
-   * Collects the admission fee, shares, first compulsory deposit and passbook fee on one receipt,
-   * opening the compulsory-deposit and share accounts. Once per member.
+   * Posts the registration receipt: every line that isn't ₹0 on one receipt number — the registration fee and the
+   * passbook fee as fee income, the monthly deposit into savings, the first compulsory deposit into the CD account
+   * (both accounts are opened here). Returns null when everything is ₹0.
    */
+  private async postFees(tx: DbOrTx, m: Member, amounts: FeeAmounts, input: { mode: 'cash' | 'upi' | 'cheque' | 'neft'; reference?: string }, auth: AuthContext, meta: PostingMeta) {
+    assertMayHandle(input.mode, auth);
+    const fees = registrationFees(amounts);
+    const lines = fees.lines.filter((l) => l.amountPaise > 0);
+    if (!lines.length) return null;
+    const { cd, sb } = await this.accountsService.membershipAccounts(tx, { id: m.id, memberNo: m.memberNo, branchId: m.branchId }, { savings: amounts.monthlyDepositPaise > 0 });
+    const receiptNo = await this.posting.nextReceiptNo(tx, 'RCPT');
+    let last: Awaited<ReturnType<PostingService['post']>> | null = null;
+    for (const line of lines) {
+      const target = line.target === 'savings' ? { type: 'deposit' as const, accountId: sb!.id } : line.target === 'compulsory' ? { type: 'deposit' as const, accountId: cd.id } : { type: 'fee' as const, accountId: null };
+      last = await this.posting.post({ ...target, mode: input.mode, amountPaise: line.amountPaise, memberId: m.id, reference: input.reference, receiptNo, narration: `${line.label} · ${m.memberNo}` }, postingActor(auth), meta, tx);
+    }
+    await tx.update(members).set({ feesReceiptNo: receiptNo, updatedAt: this.clock.now() }).where(eq(members.id, m.id));
+    await this.audit.record({ action: 'member.fees_collected', module: 'members', actor: this.actor(auth), record: { type: 'member', id: m.memberNo }, after: { receiptNo, totalPaise: fees.totalPaise, mode: input.mode }, request: meta }, tx);
+    return {
+      receiptNo,
+      postedAt: last!.postedAt.toISOString(),
+      businessDate: last!.businessDate,
+      mode: input.mode,
+      reference: input.reference || null,
+      accounts: [cd.accountNo, ...(sb ? [sb.accountNo] : [])],
+      lines: fees.lines.map(({ target: _, ...l }) => l),
+      totalPaise: fees.totalPaise,
+    };
+  }
+
+  /** Registration fees not taken with the registration (cash, staff without cash permission; older members). Once per member. */
   async collectFees(memberNo: string, input: { mode: 'cash' | 'upi' | 'cheque' | 'neft'; reference?: string }, auth: AuthContext, meta: PostingMeta) {
     assertMayHandle(input.mode, auth);
     const m = await this.findByNo(memberNo);
     MembersService.ensureOpen(m);
     const already = () => new AppError(HttpStatus.CONFLICT, 'FEES_ALREADY_COLLECTED', `Registration fees were already collected (receipt ${m.feesReceiptNo}).`);
     if (m.feesReceiptNo) throw already();
-    const fees = registrationFees(m.sharesApplied, await this.policy.registrationFees());
-    const actor = postingActor(auth);
-
+    const usual = await this.policy.registrationFees();
+    const amounts: FeeAmounts = {
+      registrationFeePaise: m.registrationFeePaise ?? usual.registrationFeePaise,
+      monthlyDepositPaise: m.monthlyDepositPaise ?? 0, // members registered before the form typed fees: the old receipt, without shares
+      firstCompulsoryDepositPaise: m.firstCompulsoryDepositPaise ?? usual.firstCompulsoryDepositPaise,
+      passbookFeePaise: m.passbookFeePaise ?? usual.passbookFeePaise,
+    };
     const done = await this.db.transaction(async (tx) => {
       const [locked] = await tx.select({ receipt: members.feesReceiptNo }).from(members).where(eq(members.id, m.id)).for('update');
       if (locked.receipt) throw already();
-      const { cd, share } = await this.accountsService.membershipAccounts(tx, { id: m.id, memberNo: m.memberNo, branchId: m.branchId });
-      const receiptNo = await this.posting.nextReceiptNo(tx, 'RCPT');
-      let last: Awaited<ReturnType<PostingService['post']>> | null = null;
-      for (const line of fees.lines) {
-        const target = line.code === 'shares' ? { type: 'share' as const, accountId: share.id } : line.code === 'first_cd' ? { type: 'deposit' as const, accountId: cd.id } : { type: 'fee' as const, accountId: null };
-        last = await this.posting.post(
-          { ...target, mode: input.mode, amountPaise: line.amountPaise, memberId: m.id, reference: input.reference, receiptNo, narration: `${line.label} · ${m.memberNo}` },
-          actor,
-          meta,
-          tx,
-        );
-      }
-      await tx.update(members).set({ feesReceiptNo: receiptNo, updatedAt: this.clock.now() }).where(eq(members.id, m.id));
-      await this.audit.record(
-        { action: 'member.fees_collected', module: 'members', actor: this.actor(auth), record: { type: 'member', id: m.memberNo }, after: { receiptNo, totalPaise: fees.totalPaise, mode: input.mode }, request: meta },
-        tx,
-      );
-      return { receiptNo, accounts: [cd.accountNo, share.accountNo], postedAt: last!.postedAt, businessDate: last!.businessDate };
+      return this.postFees(tx, m, amounts, input, auth, meta);
     });
+    if (!done) throw new AppError(HttpStatus.CONFLICT, 'NO_FEES', 'Every registration amount is ₹0: there is nothing to collect.');
     return {
       ...done,
-      postedAt: done.postedAt.toISOString(),
-      mode: input.mode,
-      reference: input.reference || null,
-      lines: fees.lines,
-      totalPaise: fees.totalPaise,
       member: { memberNo: m.memberNo, fullName: m.fullName },
       postedBy: { staffNo: auth.staff.staffNo, fullName: auth.staff.fullName },
       branch: { name: auth.staff.branchName },
@@ -358,9 +435,9 @@ export class MembersService {
   async profile(memberNo: string) {
     const m = await this.findByNo(memberNo);
     const today = this.clock.today();
-    const [[branch], [nominee], [bank], accountRows, loanRows, guaranteeRows, fees, people] = await Promise.all([
+    const [[branch], nominees, [bank], accountRows, loanRows, guaranteeRows, [introducer], people] = await Promise.all([
       this.db.select({ id: branches.id, name: branches.name }).from(branches).where(eq(branches.id, m.branchId)),
-      this.db.select().from(memberNominees).where(eq(memberNominees.memberId, m.id)).orderBy(asc(memberNominees.createdAt)).limit(1),
+      this.db.select().from(memberNominees).where(eq(memberNominees.memberId, m.id)).orderBy(asc(memberNominees.position), asc(memberNominees.createdAt)),
       this.db.select().from(memberBankAccounts).where(and(eq(memberBankAccounts.memberId, m.id), isNull(memberBankAccounts.validTo))).limit(1),
       this.rows<{ account_no: string; product: string; status: string; balance_paise: number; blocked_paise: number; held: string; rate_bp: number; opened_on: string }>(
         sql`select account_no, product, status, balance_paise, blocked_paise, rate_bp, opened_on::text as opened_on,
@@ -394,7 +471,7 @@ export class MembersService {
         from loan_guarantors g join loans l on l.id = g.loan_id join members bm on bm.id = l.member_id
         where g.guarantor_member_id = ${m.id} and g.status in ('proposed', 'blocked') and l.status not in ('closed', 'foreclosed', 'written_off', 'rejected')
         order by l.loan_no`),
-      this.policy.registrationFees(),
+      m.introducerMemberId ? this.db.select({ memberNo: members.memberNo, fullName: members.fullName }).from(members).where(eq(members.id, m.introducerMemberId)) : Promise.resolve([]),
       this.staff.briefs([m.registeredByStaffId, m.kycVerifiedByStaffId, m.approvedByStaffId].filter((x): x is string => !!x)),
     ]);
     const person = (id: string | null) => MembersService.person(people, id);
@@ -403,7 +480,7 @@ export class MembersService {
       .map((a) => ({ accountNo: a.account_no, product: a.product, status: a.status, balancePaise: n(a.balance_paise), blockedPaise: n(a.blocked_paise), heldPaise: n(a.held), rateBp: n(a.rate_bp), openedOn: a.opened_on }))
       .sort((x, y) => Number(y.status === 'active') - Number(x.status === 'active') || PRODUCT_ORDER.indexOf(x.product) - PRODUCT_ORDER.indexOf(y.product) || x.accountNo.localeCompare(y.accountNo));
     const deposits = accountsOut.filter((a) => a.status === 'active' && a.product !== 'SHARE');
-    const shareCapitalPaise = accountsOut.filter((a) => a.status === 'active' && a.product === 'SHARE').reduce((s, a) => s + a.balancePaise, 0);
+    const nominee = nominees[0];
     const loansOut = loanRows.map((l) => ({
       loanNo: l.loan_no,
       scheme: l.scheme,
@@ -433,10 +510,24 @@ export class MembersService {
       maritalStatus: m.maritalStatus,
       occupation: m.occupation,
       mobile: m.mobile,
+      altMobile: m.altMobile,
       email: m.email,
-      address: { line: m.addressLine, locality: m.locality, city: m.city, state: m.state, pinCode: m.pinCode },
+      monthlyIncome: m.monthlyIncome,
+      employer: m.employer,
+      address: { line: m.addressLine, locality: m.locality, city: m.city, district: m.district, state: m.state, pinCode: m.pinCode, landmark: m.landmark },
+      residenceType: m.residenceType,
+      currentAddress: m.currentAddressLine ? { line: m.currentAddressLine, city: m.currentCity, pinCode: m.currentPinCode } : null,
+      homeLocation: m.homeLat != null || m.homeMapsLink ? { lat: m.homeLat, lng: m.homeLng, accuracyM: m.homeAccuracyM, capturedAt: m.homeLocatedAt?.toISOString() ?? null, mapsLink: m.homeMapsLink } : null,
+      extraId: m.extraIdType && m.extraIdLast4 ? { type: m.extraIdType, masked: `XXXX${m.extraIdLast4}` } : null,
+      form60: m.form60,
+      upiId: m.upiId,
+      introducer: introducer ?? null,
+      compulsoryDepositPaise: m.compulsoryMonthlyPaise,
+      registrationFees:
+        m.registrationFeePaise == null
+          ? null
+          : { registrationFeePaise: m.registrationFeePaise, monthlyDepositPaise: m.monthlyDepositPaise ?? 0, firstCompulsoryDepositPaise: m.firstCompulsoryDepositPaise ?? 0, passbookFeePaise: m.passbookFeePaise ?? 0 },
       membershipType: m.membershipType,
-      sharesApplied: m.sharesApplied,
       status: m.status,
       joinedOn: m.joinedOn,
       isNew: isNewMember(m.joinedOn, today),
@@ -454,16 +545,15 @@ export class MembersService {
       rejection: m.rejectedOn ? { rejectedOn: m.rejectedOn, reason: m.rejectionReason } : null,
       deactivatedOn: m.deactivatedOn,
       feesReceiptNo: m.feesReceiptNo,
-      bank: bank ? { bankName: bank.bankName, branchName: bank.branchName, ifsc: bank.ifsc, accountMasked: maskAccount(bank.accountLast4)! } : null,
+      bank: bank ? { bankName: bank.bankName, branchName: bank.branchName, accountHolder: bank.accountHolder, accountType: bank.accountType, ifsc: bank.ifsc, accountMasked: maskAccount(bank.accountLast4)! } : null,
       nominee: nominee ? { name: nominee.name, relation: nominee.relation, dateOfBirth: nominee.dateOfBirth, mobile: nominee.mobile, sharePct: nominee.sharePct } : null,
+      nominees: nominees.map((x) => ({ name: x.name, relation: x.relation, dateOfBirth: x.dateOfBirth, mobile: x.mobile, sharePct: x.sharePct, guardianName: x.guardianName })),
       summary: {
         depositsPaise: deposits.reduce((s, a) => s + a.balancePaise, 0),
         depositAccounts: deposits.length,
         activeLoans: active.length,
         loanOutstandingPaise: active.reduce((s, l) => s + l.outstandingPaise, 0),
         nextEmiDate: nextDues[0] ?? null,
-        shareCapitalPaise,
-        shares: Math.floor(shareCapitalPaise / fees.shareValuePaise),
         guaranteeingPaise: guaranteeRows.reduce((s, g) => s + n(g.blocked), 0),
         guaranteeingLoans: guaranteeRows.length,
       },

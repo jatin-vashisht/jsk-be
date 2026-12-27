@@ -68,18 +68,21 @@ export class SocietyPolicy {
     return r ?? { guarantorAlert: true, guarantorAlertDaysOverdue: 30, branchCashSummary: false, branchCashSummaryAt: '18:00' };
   }
 
-  /** Fees collected at registration (Society settings → Fees & charges). */
-  async registrationFees(): Promise<{ admissionFeePaise: number; shareValuePaise: number; firstCompulsoryDepositPaise: number; passbookFeePaise: number }> {
+  /**
+   * The society's usual registration charges (Society settings → Fees & charges). The registration form doesn't
+   * pre-fill them (staff type every amount); they are the defaults for members whose fees were never typed.
+   */
+  async registrationFees(): Promise<{ registrationFeePaise: number; monthlyDepositPaise: number; firstCompulsoryDepositPaise: number; passbookFeePaise: number }> {
     const [r] = await this.db
       .select({
-        admissionFeePaise: societySettings.admissionFeePaise,
-        shareValuePaise: societySettings.shareValuePaise,
+        registrationFeePaise: societySettings.registrationFeePaise,
+        monthlyDepositPaise: societySettings.monthlyDepositPaise,
         firstCompulsoryDepositPaise: societySettings.firstCompulsoryDepositPaise,
         passbookFeePaise: societySettings.passbookFeePaise,
       })
       .from(societySettings)
       .limit(1);
-    return r ?? { admissionFeePaise: 100_00, shareValuePaise: 100_00, firstCompulsoryDepositPaise: 500_00, passbookFeePaise: 50_00 };
+    return r ?? { registrationFeePaise: 0, monthlyDepositPaise: 1000_00, firstCompulsoryDepositPaise: 500_00, passbookFeePaise: 50_00 };
   }
 
   /** Settings → Fees & charges for loans: processing fee (1%, minimum ₹250) and the one-off late fee (0.25% of the EMI after 15 days). */

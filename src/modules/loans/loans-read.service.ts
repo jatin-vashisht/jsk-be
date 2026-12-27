@@ -248,7 +248,7 @@ export class LoansReadService {
       decisionReason: r.decision_reason,
       payoutMode: r.payout_mode,
       quote,
-      deducted: r.issued_on ? { feePaise: n(r.fee), sharesPaise: n(r.shares), netPaise: n(r.net) } : null,
+      deducted: r.issued_on ? { feePaise: n(r.fee), netPaise: n(r.net) } : null,
       blockPerGuarantorPaise: blockPerGuarantor(n(r.principal)),
       borrowerSavings: savings[0] ? { accountNo: savings[0].account_no, balancePaise: n(savings[0].balance) } : null,
       guarantors: guarantors.map((g) => {

@@ -1,0 +1,1 @@
+ALTER TABLE "member_nominees" ADD COLUMN "position" integer DEFAULT 0 NOT NULL;

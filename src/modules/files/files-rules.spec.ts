@@ -20,10 +20,10 @@ describe('file rules (PRD §8)', () => {
     expect(uploadProblem('member_photo', 1000, PDF)).toBe('Passport-size photograph must be JPG or PNG.');
     expect(uploadProblem('member_photo', 1000, PNG)).toBeNull();
     expect(uploadProblem('member_pan', 0, PDF)).toBe('The file is empty.');
-    expect(uploadProblem('member_pan', 2 * 1024 * 1024 + 1, PDF)).toBe('The file is larger than 2 MB.');
+    expect(uploadProblem('member_pan', 5 * 1024 * 1024 + 1, PDF)).toBe('The file is larger than 5 MB.');
     expect(uploadProblem('loan_income_proof', 4 * 1024 * 1024, JPG)).toBeNull();
     expect(uploadProblem('loan_agreement', 1000, EXE)).toBe('Loan agreement (signed) must be PDF, JPG or PNG.');
-    expect(acceptsText('member_aadhaar')).toBe('PDF, JPG or PNG · max 2 MB');
+    expect(acceptsText('member_aadhaar')).toBe('PDF, JPG or PNG · max 5 MB');
     expect(acceptsText('loan_application')).toBe('PDF, JPG or PNG · max 5 MB');
     expect(acceptsText('report_export')).toBe('CSV · max 50 MB');
     expect(UPLOAD_PURPOSES).not.toContain('report_export');
@@ -40,7 +40,7 @@ describe('file rules (PRD §8)', () => {
   });
 
   it('works out the owner from its number and cleans download names', () => {
-    expect(ownerTypeOf('JSV-M-1249')).toBe('member');
+    expect(ownerTypeOf('101249')).toBe('member');
     expect(ownerTypeOf('ln-2026-0149')).toBe('loan');
     expect(ownerTypeOf('STF-004')).toBe('staff');
     expect(ownerTypeOf('TXN-200001')).toBeNull();

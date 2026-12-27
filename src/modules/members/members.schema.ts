@@ -1,6 +1,6 @@
-import { check, index, integer, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, doublePrecision, index, integer, pgTable, text, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
-import { createdAt, id, isoDate, oneOf, tstz, updatedAt } from '../../db/columns';
+import { createdAt, id, isoDate, oneOf, paise, tstz, updatedAt } from '../../db/columns';
 import { branches } from '../settings/settings.schema';
 
 /** Members & KYC (backend plan M6, PRD §5.5–5.10). */
@@ -17,7 +17,7 @@ export const members = pgTable(
   'members',
   {
     id: id(),
-    memberNo: text().notNull().unique(), // JSV-M-1249
+    memberNo: text().notNull().unique(), // account number: "10" + member number, e.g. 101249
     fullName: text().notNull(), // as printed on Aadhaar
     fatherSpouseName: text(),
     dateOfBirth: isoDate(),
@@ -25,13 +25,29 @@ export const members = pgTable(
     maritalStatus: text(),
     occupation: text(),
     mobile: text().notNull(),
+    altMobile: text(),
     email: text(),
+    monthlyIncome: text(), // income band, as on the registration form
+    employer: text(),
     // Address
     addressLine: text(),
     locality: text(),
     city: text(),
     state: text(),
     pinCode: text(),
+    district: text(),
+    landmark: text(),
+    residenceType: text(),
+    // Where the member lives now, when it isn't the permanent address above
+    currentAddressLine: text(),
+    currentCity: text(),
+    currentPinCode: text(),
+    // Home GPS point (for recovery visits) or a Google Maps link
+    homeLat: doublePrecision(),
+    homeLng: doublePrecision(),
+    homeAccuracyM: doublePrecision(),
+    homeLocatedAt: tstz(),
+    homeMapsLink: text(),
     // Identity (AES-256-GCM; the keyed hashes find duplicates without decrypting). Nullable only for imported records.
     aadhaarEnc: text(),
     aadhaarLast4: text(),
@@ -39,9 +55,21 @@ export const members = pgTable(
     panEnc: text(),
     panLast4: text(),
     panHash: text().unique(),
+    form60: boolean().notNull().default(false), // no PAN: a signed Form 60 instead
+    extraIdType: text(), // Voter ID, Driving licence, Passport, Ration card
+    extraIdEnc: text(),
+    extraIdLast4: text(),
+    upiId: text(),
     // Membership
     membershipType: text().$type<(typeof MEMBERSHIP_TYPES)[number]>().notNull().default('ordinary'),
-    sharesApplied: integer().notNull().default(1), // shares asked for at registration (₹ value from Society settings)
+    sharesApplied: integer().notNull().default(0), // no longer used: the society has no share capital (Dec 2026)
+    introducerMemberId: uuid().references((): AnyPgColumn => members.id),
+    compulsoryMonthlyPaise: paise(), // the compulsory deposit the member pays every month
+    // Fees typed at registration (nothing is pre-filled; 0 allowed)
+    registrationFeePaise: paise(),
+    monthlyDepositPaise: paise(),
+    firstCompulsoryDepositPaise: paise(),
+    passbookFeePaise: paise(),
     status: text().$type<MemberStatus>().notNull().default('pending_approval'),
     branchId: uuid()
       .notNull()
@@ -89,6 +117,8 @@ export const memberNominees = pgTable(
     dateOfBirth: isoDate(),
     mobile: text(),
     sharePct: integer().notNull().default(100),
+    guardianName: text(), // needed when the nominee is under 18
+    position: integer().notNull().default(0), // order on the registration form
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -108,6 +138,8 @@ export const memberBankAccounts = pgTable(
       .references(() => members.id, { onDelete: 'cascade' }),
     bankName: text(),
     branchName: text(),
+    accountHolder: text(),
+    accountType: text(), // Savings | Current
     ifsc: text().notNull(),
     accountNoEnc: text().notNull(),
     accountLast4: text().notNull(),

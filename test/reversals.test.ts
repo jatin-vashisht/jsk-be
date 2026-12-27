@@ -40,7 +40,7 @@ describe('Reversals', () => {
     cashierCookie = await signIn(t, 'meena.k');
     adminCookie = await signIn(t, 'krishna.v');
     await factories(t.db, ref).member({ name: 'Ramesh Kumar Gupta' });
-    await post('/accounts', { memberNo: 'JSV-M-1001', product: 'SB', openingDepositPaise: 10_000_00, mode: 'cash' }).expect(201); // TXN-200001
+    await post('/accounts', { memberNo: '101001', product: 'SB', openingDepositPaise: 10_000_00, mode: 'cash' }).expect(201); // TXN-200001
     await post('/transactions', { kind: 'deposit', accountNo: 'SB-1001', amountPaise: 5_000_00, mode: 'upi', reference: 'UPI-1234' }).expect(201); // TXN-200002
     await post('/transactions', { kind: 'withdrawal', accountNo: 'SB-1001', amountPaise: 2_000_00, mode: 'cash' }).expect(201); // TXN-200003
   });
@@ -118,18 +118,20 @@ describe('Reversals', () => {
   });
 
   it('a registration-fees receipt is reversed as a whole, and the fees can then be collected again', async () => {
-    const m = await factories(t.db, ref).member({ name: 'Sunita Devi', no: 'JSV-M-1002', status: 'pending_approval', kyc: 'pending' });
-    const fees = await post('/members/JSV-M-1002/fees', { mode: 'cash' }).expect(201); // 4 lines on one receipt
+    const m = await factories(t.db, ref).member({ name: 'Sunita Devi', no: '101002', status: 'pending_approval', kyc: 'pending' });
+    // Typed at registration: fee ₹100, monthly deposit ₹100 (savings), first CD ₹500, passbook ₹50 → 4 lines on one receipt.
+    await t.db.update(members).set({ registrationFeePaise: 100_00, monthlyDepositPaise: 100_00, firstCompulsoryDepositPaise: 500_00, passbookFeePaise: 50_00 }).where(eq(members.id, m.id));
+    const fees = await post('/members/101002/fees', { mode: 'cash' }).expect(201);
     const [feeTxn] = await t.db.select().from(transactions).where(and(eq(transactions.receiptNo, fees.body.receiptNo), eq(transactions.type, 'fee')));
     const c = await challenge(feeTxn.txnNo).expect(201);
     expect(c.body).toMatchObject({ amountPaise: 750_00, actionText: `Reverse receipt ${fees.body.receiptNo}: 4 entries, ₹750 for Sunita Devi` });
     const r = await post(`/transactions/${feeTxn.txnNo}/reverse`, { reason: 'Collected twice by mistake', challengeId: c.body.challengeId, otp: '123456' }, adminCookie).expect(200);
     expect(r.body.reversed).toHaveLength(4);
-    expect(r.body.accounts).toEqual(expect.arrayContaining([{ accountNo: 'CD-1002', balanceAfterPaise: 0 }, { accountNo: 'SH-1002', balanceAfterPaise: 0 }]));
+    expect(r.body.accounts).toEqual(expect.arrayContaining([{ accountNo: 'CD-1002', balanceAfterPaise: 0 }, { accountNo: 'SB-1002', balanceAfterPaise: 0 }]));
     const onReceipt = await t.db.select().from(transactions).where(eq(transactions.receiptNo, fees.body.receiptNo));
     expect(onReceipt.every((x) => x.status === 'reversed')).toBe(true);
     expect((await t.db.select().from(members).where(eq(members.id, m.id)))[0].feesReceiptNo).toBeNull();
-    await post('/members/JSV-M-1002/fees', { mode: 'cash' }).expect(201);
+    await post('/members/101002/fees', { mode: 'cash' }).expect(201);
   });
 
   it("only the super admin; a reason of 5+ characters; pending, loan and reversal entries can't be reversed", async () => {

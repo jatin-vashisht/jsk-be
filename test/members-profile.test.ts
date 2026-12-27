@@ -6,6 +6,7 @@ import { memberBankAccounts, members } from '../src/modules/members/members.sche
 import { createTestApp, type TestApp } from './helpers/app';
 import { resetDb } from './helpers/db';
 import { factories } from './helpers/factories';
+import { validRegistration } from './helpers/registration';
 import { createStaff, signIn, type TestStaff } from './helpers/staff';
 
 /** Member profile, edit with history, KYC check, committee decision, deactivation checks (PRD §5.7, §5.9, §5.10, §6.3). */
@@ -21,30 +22,6 @@ describe('Member profile and lifecycle', () => {
   let deCookie: string;
   let memberNo: string;
 
-  const registration = {
-    fullName: 'Test Kumar Singh',
-    guardianName: 'Ram Kumar Singh',
-    dateOfBirth: '1988-05-20',
-    gender: 'male',
-    occupation: 'Shopkeeper',
-    mobile: '9811045672',
-    email: '',
-    aadhaar: '452188907731',
-    pan: 'ABCPS1234K',
-    addressLine: 'H.No. 12, Gali 4',
-    locality: 'Swaroop Nagar',
-    city: 'Delhi',
-    state: 'Delhi',
-    pinCode: '110042',
-    membershipType: 'ordinary',
-    shares: 1,
-    nomineeName: 'Sunita Singh',
-    nomineeRelation: 'spouse',
-    bankAccount: '30451234590',
-    ifsc: 'SBIN0001234',
-    bankName: 'State Bank of India',
-    declaration: true,
-  };
   const get = (path: string, c = cashierCookie) => t.request().get(`${URL}/${path}`).set('Cookie', c);
   const post = (path: string, body: unknown, c = bmCookie) => t.request().post(`${URL}/${path}`).set('Cookie', c).send(body as object);
   const patch = (body: unknown, c = deCookie) => t.request().patch(`${URL}/${memberNo}`).set('Cookie', c).send(body as object);
@@ -61,7 +38,9 @@ describe('Member profile and lifecycle', () => {
     bmCookie = await signIn(t, 'priya.s');
     cashierCookie = await signIn(t, 'meena.k');
     deCookie = await signIn(t, de.username);
-    const r = await t.request().post(URL).set('Cookie', cashierCookie).send(registration).expect(201);
+    // Registered by data entry (no cash permission): no receipt yet, so no accounts until the tests add them.
+    const introducer = (await factories(t.db, ref).member({ name: 'Mohan Lal Saini' })).memberNo;
+    const r = await t.request().post(URL).set('Cookie', deCookie).send(validRegistration(introducer, { email: '', bankAccount: '30451234590', aadhaar: '452188907731', pan: 'ABCPS1234K' })).expect(201);
     memberNo = r.body.member.memberNo;
   });
 
@@ -72,10 +51,9 @@ describe('Member profile and lifecycle', () => {
       await t.db.update(members).set({ status: 'active', kycStatus: 'verified' }).where(eq(members.id, m.id));
       await f.account(m.id, { product: 'SB', balance: 45_000, no: 'SB-1001' });
       await f.account(m.id, { product: 'CD', balance: 12_000, no: 'CD-1001' });
-      await f.account(m.id, { product: 'SHARE', balance: 2_000, no: 'SH-1001' });
       await f.account(m.id, { product: 'RD', balance: 5_000, status: 'closed', no: 'RD-1001-01' });
       const { loan } = await f.loan(m.id, { principal: 60_000, months: 12, issuedOn: '2026-06-01', firstDue: '2026-07-10', paidCount: 4, scheme: 'BUSINESS' });
-      const borrower = await f.member({ name: 'Rajesh Yadav', no: 'JSV-M-2001' });
+      const borrower = await f.member({ name: 'Rajesh Yadav', no: '102001' });
       const { loan: guaranteed } = await f.loan(borrower.id, { principal: 50_000, months: 12, issuedOn: '2026-05-01', firstDue: '2026-06-10', paidCount: 5 });
       await f.guarantor(guaranteed.id, m.id, 'blocked');
 
@@ -91,13 +69,11 @@ describe('Member profile and lifecycle', () => {
           activeLoans: 1,
           loanOutstandingPaise: loan.principalOutstandingPaise,
           nextEmiDate: '2026-11-10',
-          shareCapitalPaise: 2_000_00,
-          shares: 20,
           guaranteeingPaise: 2_400_00,
           guaranteeingLoans: 1,
         },
       });
-      expect(body.accounts.map((a: { accountNo: string; status: string }) => `${a.accountNo}:${a.status}`)).toEqual(['SB-1001:active', 'CD-1001:active', 'SH-1001:active', 'RD-1001-01:closed']);
+      expect(body.accounts.map((a: { accountNo: string; status: string }) => `${a.accountNo}:${a.status}`)).toEqual(['SB-1001:active', 'CD-1001:active', 'RD-1001-01:closed']);
       expect(body.loans).toEqual([
         expect.objectContaining({ loanNo: loan.loanNo, scheme: 'Business', status: 'active', emisPaid: 4, tenureMonths: 12, nextDueOn: '2026-11-10', overdueEmis: 1 }),
       ]);
@@ -110,22 +86,22 @@ describe('Member profile and lifecycle', () => {
 
     it('an older record without KYC, nominee or bank details still shows, and editing adds them', async () => {
       const f = factories(t.db, ref);
-      const old = await f.member({ name: 'Naresh Bansal', no: 'JSV-M-0389' });
+      const old = await f.member({ name: 'Naresh Bansal', no: '100389' });
       await t.db.update(members).set({ kycVerifiedByStaffId: '00000000-0000-7000-8000-000000000009' }).where(eq(members.id, old.id));
       await f.account(old.id, { product: 'SB', balance: 100, no: 'SB-0389-B' });
       await f.account(old.id, { product: 'SB', balance: 200, no: 'SB-0389-A' });
-      const { body } = await get('jsv-m-0389').expect(200);
+      const { body } = await get('100389').expect(200);
       expect(body).toMatchObject({ dateOfBirth: null, age: null, bank: null, nominee: null, kyc: { aadhaarMasked: null, panMasked: null, verifiedBy: null }, registeredBy: null });
       expect(body.accounts.map((a: { accountNo: string }) => a.accountNo)).toEqual(['SB-0389-A', 'SB-0389-B']);
 
-      const edit = (b: object) => t.request().patch(`${URL}/JSV-M-0389`).set('Cookie', deCookie).send({ reason: 'Adding missing details', ...b });
+      const edit = (b: object) => t.request().patch(`${URL}/100389`).set('Cookie', deCookie).send({ reason: 'Adding missing details', ...b });
       expect((await edit({ bankName: 'SBI' }).expect(400)).body.fieldErrors).toEqual({ newBankAccount: 'Enter the account number' });
       expect((await edit({ newBankAccount: '30451234590' }).expect(400)).body.fieldErrors).toEqual({ ifsc: 'IFSC looks like SBIN0001234' });
       expect((await edit({ nomineeName: 'Kamla Bansal' }).expect(400)).body.fieldErrors).toEqual({ nomineeRelation: 'Select relation' });
       expect((await edit({ nomineeRelation: 'spouse' }).expect(400)).body.fieldErrors).toEqual({ nomineeName: "Enter nominee's name" });
       const saved = await edit({ newBankAccount: '30451234590', ifsc: 'SBIN0001234', nomineeName: 'Kamla Bansal', nomineeRelation: 'spouse' }).expect(200);
       expect(saved.body).toMatchObject({ bank: { accountMasked: 'XXXX4590', ifsc: 'SBIN0001234' }, nominee: { name: 'Kamla Bansal', relation: 'spouse', sharePct: 100 } });
-      const history = await get('JSV-M-0389/changes').expect(200);
+      const history = await get('100389/changes').expect(200);
       expect(history.body.items.map((c: { field: string; oldValue: string | null }) => [c.field, c.oldValue])).toEqual([
         ['nomineeName', null],
         ['nomineeRelation', null],
@@ -135,7 +111,7 @@ describe('Member profile and lifecycle', () => {
     });
 
     it('404 for an unknown member number', async () => {
-      const r = await get('JSV-M-9999').expect(404);
+      const r = await get('109999').expect(404);
       expect(r.body.message).toBe('Member not found.');
     });
   });
@@ -205,7 +181,7 @@ describe('Member profile and lifecycle', () => {
       await t.db.update(members).set({ status: 'deactivated', deactivatedOn: '2026-11-01' }).where(eq(members.memberNo, memberNo));
       const r = await patch({ mobile: '9871266104', reason: 'Too late now' }).expect(409);
       expect(r.body).toMatchObject({ code: 'MEMBER_CLOSED', message: 'This membership is closed; its record is read-only.' });
-      await t.request().patch(`${URL}/JSV-M-9999`).set('Cookie', deCookie).send({ mobile: '9871266104', reason: 'Unknown member' }).expect(404);
+      await t.request().patch(`${URL}/109999`).set('Cookie', deCookie).send({ mobile: '9871266104', reason: 'Unknown member' }).expect(404);
     });
   });
 
@@ -260,14 +236,14 @@ describe('Member profile and lifecycle', () => {
       await post(`${memberNo}/reject`, { reason: 'Second time' }).expect(409);
       await post(`${memberNo}/kyc/verify`, {}).expect(409);
       const list = await t.request().get(URL).set('Cookie', bmCookie).expect(200);
-      expect(list.body.total).toBe(0); // rejected applications leave the register
+      expect(list.body.total).toBe(1); // rejected applications leave the register; the introducer stays
     });
 
     it('needs members.approve: branch managers yes, cashiers and data entry no', async () => {
       await post(`${memberNo}/kyc/verify`, {}, cashierCookie).expect(403);
       await post(`${memberNo}/approve`, { approvedOn: '2026-11-12', resolutionNo: 'X' }, deCookie).expect(403);
       await post(`${memberNo}/reject`, { reason: 'Cashier tries' }, cashierCookie).expect(403);
-      await post('JSV-M-9999/kyc/verify', {}).expect(404);
+      await post('109999/kyc/verify', {}).expect(404);
     });
   });
 
@@ -295,7 +271,7 @@ describe('Member profile and lifecycle', () => {
       const sb = await f.account(m.id, { product: 'SB', balance: 50_000, no: 'SB-1001' });
       await t.db.update(accounts).set({ blockedPaise: 40_000_00 }).where(eq(accounts.id, sb.id));
       await f.account(m.id, { product: 'FD', balance: 100_000, no: 'FD-1001-01' });
-      const borrower = await f.member({ name: 'Rajesh Yadav', no: 'JSV-M-2001' });
+      const borrower = await f.member({ name: 'Rajesh Yadav', no: '102001' });
       const { loan: g } = await f.loan(borrower.id, { principal: 50_000 });
       await f.guarantor(g.id, m.id, 'blocked');
 
@@ -313,7 +289,7 @@ describe('Member profile and lifecycle', () => {
     it('a released guarantee is mentioned but does not block', async () => {
       const f = factories(t.db, ref);
       const [m] = await t.db.select().from(members).where(eq(members.memberNo, memberNo));
-      const borrower = await f.member({ name: 'Rajesh Yadav', no: 'JSV-M-2001' });
+      const borrower = await f.member({ name: 'Rajesh Yadav', no: '102001' });
       const { loan: g } = await f.loan(borrower.id, { principal: 50_000, status: 'closed' });
       await f.guarantor(g.id, m.id, 'released');
       const { body } = await get(`${memberNo}/deactivation-checks`).expect(200);

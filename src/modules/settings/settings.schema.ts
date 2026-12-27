@@ -46,8 +46,8 @@ export const societySettings = pgTable(
     address: text(),
     staffSeatLimit: integer().notNull().default(15), // plan: "15 staff logins" (changed by the plan, not here)
     // Fees & charges (money in paise, rates in basis points)
-    admissionFeePaise: paise().notNull().default(100_00),
-    shareValuePaise: paise().notNull().default(100_00),
+    registrationFeePaise: paise().notNull().default(0), // the usual charges (Society settings); the registration form doesn't pre-fill them
+    monthlyDepositPaise: paise().notNull().default(1000_00),
     firstCompulsoryDepositPaise: paise().notNull().default(500_00),
     passbookFeePaise: paise().notNull().default(50_00),
     loanProcessingFeeBp: integer().notNull().default(100), // 1 %

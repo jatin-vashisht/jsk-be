@@ -37,7 +37,7 @@ export class AccountsService {
   /** SB-1001, then SB-1001-2 for a later one; RD-1001-01, RD-1001-02…; CD-1001; SH-1001. */
   private async nextAccountNo(tx: DbOrTx, member: MemberRef, product: AccountProduct): Promise<string> {
     const [{ n }] = await tx.select({ n: count() }).from(accounts).where(and(eq(accounts.memberId, member.id), eq(accounts.product, product)));
-    const base = `${PREFIX[product]}-${member.memberNo.slice(6)}`;
+    const base = `${PREFIX[product]}-${member.memberNo.slice(2)}`; // account number 101001 → SB-1001
     if (product === 'RD' || product === 'FD') return `${base}-${String(n + 1).padStart(2, '0')}`;
     return n ? `${base}-${n + 1}` : base;
   }
@@ -103,12 +103,16 @@ export class AccountsService {
     };
   }
 
-  /** The compulsory-deposit and share accounts, created when the registration fees are collected. */
-  async membershipAccounts(tx: DbOrTx, member: MemberRef) {
+  /**
+   * The compulsory-deposit account every member gets with the registration receipt, and the savings account when there
+   * is a monthly deposit to put in it. No share account: the society has no share capital.
+   */
+  async membershipAccounts(tx: DbOrTx, member: MemberRef, opts: { savings: boolean } = { savings: true }) {
     const find = async (product: AccountProduct) => (await tx.select().from(accounts).where(and(eq(accounts.memberId, member.id), eq(accounts.product, product), eq(accounts.status, 'active'))).limit(1))[0];
-    const cd = (await find('CD')) ?? (await this.insertAccount(tx, member, 'CD', null));
-    const share = (await find('SHARE')) ?? (await this.insertAccount(tx, member, 'SHARE', null));
-    return { cd, share };
+    const scheme = async (code: string) => (await tx.select({ id: depositSchemes.id, rateBp: depositSchemes.rateBp }).from(depositSchemes).where(eq(depositSchemes.code, code)).limit(1))[0] ?? null;
+    const cd = (await find('CD')) ?? (await this.insertAccount(tx, member, 'CD', await scheme('THRIFT')));
+    const sb = (await find('SB')) ?? (opts.savings ? await this.insertAccount(tx, member, 'SB', await scheme('SAVINGS')) : null);
+    return { cd, sb };
   }
 
   async detail(accountNo: string) {

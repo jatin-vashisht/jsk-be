@@ -10,7 +10,7 @@ describe('notification wording and audience (PRD §7, §5.36)', () => {
     { type: 'limit.topped_up', staffId: 's1', amountPaise: 1_00_000_00, byName: 'Krishna Verma', reason: null },
     { type: 'limit.warning', staffId: 's1', staffName: 'Meena Kumari', usedPaise: 90_000_00, limitPaise: 1_00_000_00, percent: 90 },
     { type: 'limit.warning', staffId: 's1', staffName: 'Meena Kumari', usedPaise: 1_00_000_00, limitPaise: 1_00_000_00, percent: 100 },
-    { type: 'member.registered', memberNo: 'JSV-M-1249', memberName: 'Sunita Devi', byName: 'Pooja Rani' },
+    { type: 'member.registered', memberNo: '101249', memberName: 'Sunita Devi', byName: 'Pooja Rani' },
     { type: 'loan.awaiting_approval', loanNo: 'LN-2026-0149', memberName: 'Ramesh Chand', amountPaise: 1_20_000_00, byName: 'Sunita Bansal' },
     { type: 'loan.decided', loanNo: 'LN-2026-0149', memberName: 'Ramesh Chand', approved: true, reason: null, toStaffId: 'lo', byName: 'Priya Sharma' },
     { type: 'loan.decided', loanNo: 'LN-2026-0149', memberName: 'Ramesh Chand', approved: false, reason: 'Income proof missing', toStaffId: null, byName: 'Priya Sharma' },
@@ -84,9 +84,9 @@ describe('notification wording and audience (PRD §7, §5.36)', () => {
   });
 
   it('writes a plain-text email with a link into the staff app', () => {
-    expect(emailFor({ title: 'New member waiting for approval', body: 'Sunita Devi (JSV-M-1249)', link: '/members/JSV-M-1249' }, 'https://crm.example.org/')).toEqual({
+    expect(emailFor({ title: 'New member waiting for approval', body: 'Sunita Devi (101249)', link: '/members/101249' }, 'https://crm.example.org/')).toEqual({
       subject: 'New member waiting for approval',
-      text: 'New member waiting for approval\n\nSunita Devi (JSV-M-1249)\n\nOpen: https://crm.example.org/members/JSV-M-1249\n\n—\nJSK Society CRM · change which emails you get in Settings → Notification preferences.',
+      text: 'New member waiting for approval\n\nSunita Devi (101249)\n\nOpen: https://crm.example.org/members/101249\n\n—\nJSK Society CRM · change which emails you get in Settings → Notification preferences.',
     });
     expect(emailFor({ title: 'T', body: '', link: null }, 'http://localhost:3000').text).toBe('T\n\n—\nJSK Society CRM · change which emails you get in Settings → Notification preferences.');
   });

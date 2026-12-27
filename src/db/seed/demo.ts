@@ -114,14 +114,19 @@ export async function seedDemo(db: Db, ref: ReferenceIds, staffIds: Record<strin
     memberRows.push({
       ...details,
       registeredByStaffId: registeredBy,
-      sharesApplied: 1 + (i % 5),
+      // The registration receipt as typed (upstream Fee Summary: ₹0 + ₹1,000 + ₹500 + ₹50); no share capital.
+      registrationFeePaise: 0,
+      monthlyDepositPaise: rupees(1_000),
+      firstCompulsoryDepositPaise: rupees(500),
+      passbookFeePaise: rupees(50),
+      compulsoryMonthlyPaise: rupees(500),
       kycMethod: kyc === 'pending' ? null : 'in_person',
       kycVerifiedAt: kyc === 'pending' ? null : new Date(`${joinedOn}T11:30:00+05:30`),
       kycVerifiedByStaffId: kyc === 'pending' ? null : admin,
       approvedByStaffId: status === 'pending_approval' ? null : admin,
       approvalResolutionNo: status === 'pending_approval' ? null : `MC/${joinedOn.slice(0, 4)}/${10 + (i % 40)}`,
       id: uuidv7(),
-      memberNo: `JSV-M-${String(1001 + i).padStart(4, '0')}`,
+      memberNo: `10${String(1001 + i).padStart(4, '0')}`,
       fullName: `${FIRST[i % FIRST.length]} ${LAST[(i * 7) % LAST.length]}`,
       mobile: `98${String(10_000_000 + i * 7919).slice(-8)}`,
       status,
@@ -178,7 +183,7 @@ export async function seedDemo(db: Db, ref: ReferenceIds, staffIds: Record<strin
   const addAccount = (m: M, product: AccountProduct, openedOn: IsoDate, rateBp: number) => {
     const id = uuidv7();
     const suffix = product === 'RD' || product === 'FD' ? '-01' : '';
-    accountRows.push({ id, accountNo: `${PREFIX[product]}-${m.memberNo!.slice(6)}${suffix}`, memberId: m.id, product, schemeId: SCHEME[product] ?? null, rateBp, openedOn, branchId: m.branchId!, balancePaise: 0 });
+    accountRows.push({ id, accountNo: `${PREFIX[product]}-${m.memberNo!.slice(2)}${suffix}`, memberId: m.id, product, schemeId: SCHEME[product] ?? null, rateBp, openedOn, branchId: m.branchId!, balancePaise: 0 });
     return id;
   };
   const balance: Record<string, number> = {};
@@ -191,8 +196,6 @@ export async function seedDemo(db: Db, ref: ReferenceIds, staffIds: Record<strin
     if (m.status === 'pending_approval') continue;
     const joined = m.joinedOn!;
     const inWindow = (d: IsoDate) => (d < windowStart ? windowStart : d);
-    // Share capital: 20 shares × ₹100 at joining.
-    credit(addAccount(m, 'SHARE', joined, 0), m, joined, rupees(2_000), 'cash', 'share');
     // Compulsory deposit: ₹500 a month by auto-debit; months before the window booked as one opening entry.
     const cd = addAccount(m, 'CD', joined, 0);
     const end = m.deactivatedOn ?? today;

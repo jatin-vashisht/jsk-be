@@ -128,7 +128,7 @@ describe('demo seed data', () => {
 
     const cookie = await signIn(t, 'meena.k', 'Jsk@12345');
     const get = async (p: string) => (await t.request().get(`/api/v1/members${p}`).set('Cookie', cookie).expect(200)).body;
-    const profile = await get('/JSV-M-1006');
+    const profile = await get('/101006');
     expect(profile.kyc.aadhaarMasked).toMatch(/^XXXX XXXX \d{4}$/);
     expect(profile.kyc.panMasked).toMatch(/^XXXXXX\d{3}[A-Z]$/);
     expect(profile.bank.accountMasked).toMatch(/^XXXX\d{4}$/);

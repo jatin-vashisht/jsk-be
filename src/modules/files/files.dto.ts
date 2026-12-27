@@ -11,11 +11,11 @@ export class UploadDto extends createZodDto(
       .trim()
       .toUpperCase()
       .optional()
-      .describe('JSV-M-1249 · LN-2026-0149 · STF-004 · "me" (profile photo). Leave out on a form that is not saved yet: the file waits and is attached when the form is saved'),
+      .describe('101249 · LN-2026-0149 · STF-004 · "me" (profile photo). Leave out on a form that is not saved yet: the file waits and is attached when the form is saved'),
   }),
 ) {}
 
-export class OwnerQueryDto extends createZodDto(z.object({ owner: z.string({ error: 'Whose documents?' }).trim().min(1, 'Whose documents?').describe('JSV-M-1249 · LN-2026-0149 · STF-004 · me') })) {}
+export class OwnerQueryDto extends createZodDto(z.object({ owner: z.string({ error: 'Whose documents?' }).trim().min(1, 'Whose documents?').describe('101249 · LN-2026-0149 · STF-004 · me') })) {}
 export class FileIdDto extends createZodDto(z.object({ id: z.uuid({ error: 'Unknown file' }) })) {}
 export class ContentQueryDto extends createZodDto(z.object({ download: z.enum(['1', 'true', '0', 'false']).optional().describe('1 = save as a file instead of opening it') })) {}
 

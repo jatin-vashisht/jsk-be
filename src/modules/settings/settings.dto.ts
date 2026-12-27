@@ -57,8 +57,8 @@ function noRepeats<T>(key: (item: T) => string, field: string, message: string) 
 }
 
 const feesSection = z.object({
-  admissionFeePaise: money(0, 10_000_00),
-  shareValuePaise: money(1_00, 10_000_00, 'A share must be worth at least ₹1'),
+  registrationFeePaise: money(0, 10_000_00),
+  monthlyDepositPaise: money(0, 1_00_000_00),
   firstCompulsoryDepositPaise: money(0, 1_00_000_00),
   passbookFeePaise: money(0, 10_000_00),
   loanProcessingFeeBp: z.number({ error: 'Enter a percentage' }).int().min(0, "Can't be negative").max(1000, 'Up to 10%').describe('basis points (100 = 1%)'),
@@ -121,8 +121,8 @@ export class SocietySettingsDto extends createZodDto(
     loanSchemes: z.array(z.object({ code: z.string(), name: z.string(), rateBp: z.number().int(), maxAmountPaise: z.number().int() })),
     depositSchemes: z.array(z.object({ code: z.string(), name: z.string(), product: z.enum(DEPOSIT_PRODUCTS), rateBp: z.number().int() })),
     fees: z.object({
-      admissionFeePaise: z.number().int(),
-      shareValuePaise: z.number().int(),
+      registrationFeePaise: z.number().int(),
+      monthlyDepositPaise: z.number().int(),
       firstCompulsoryDepositPaise: z.number().int(),
       passbookFeePaise: z.number().int(),
       loanProcessingFeeBp: z.number().int(),

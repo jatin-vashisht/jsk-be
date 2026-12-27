@@ -78,7 +78,7 @@ describe('Countersign of large withdrawals', () => {
     const held = { balancePaise: 1_00_000_00, blockedPaise: 10_000_00, heldPaise: 60_000_00, availablePaise: 30_000_00 };
     expect((await get('/deposits/accounts?q=SB-1001')).body.items[0]).toMatchObject(held);
     expect((await get('/accounts/SB-1001')).body).toMatchObject(held);
-    expect((await get('/members/JSV-M-1001')).body.accounts[0]).toMatchObject({ accountNo: 'SB-1001', blockedPaise: 10_000_00, heldPaise: 60_000_00 });
+    expect((await get('/members/101001')).body.accounts[0]).toMatchObject({ accountNo: 'SB-1001', blockedPaise: 10_000_00, heldPaise: 60_000_00 });
   });
 
   it('a manager countersigns with a code sent to their own email: the voucher is issued and the money moves', async () => {
@@ -229,7 +229,7 @@ describe('Countersign of large withdrawals', () => {
 
   it('an action nobody registered is not approvable (service guard)', async () => {
     const auth = { staff: { id: manager.id, fullName: manager.fullName, email: manager.email }, permissions: new Set(['superadmin']) } as never;
-    await expect(t.app.get(ApprovalsService).challenge('member.close' as never, 'JSV-M-1001', auth)).rejects.toMatchObject({ status: 404 });
+    await expect(t.app.get(ApprovalsService).challenge('member.close' as never, '101001', auth)).rejects.toMatchObject({ status: 404 });
   });
 
   it('the threshold comes from Society settings; at or below it the withdrawal posts at once', async () => {

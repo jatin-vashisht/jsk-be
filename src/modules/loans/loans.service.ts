@@ -18,7 +18,7 @@ import { members } from '../members/members.schema';
 import { SocietyPolicy } from '../settings/society-policy';
 import { loanSchemes } from '../settings/settings.schema';
 import { quote, schedule } from './emi';
-import { blockPerGuarantor, eligibleUpTo, EMI_DAYS, firstDueDate, GUARANTOR_BLOCK_BP, LOAN_SHARE_TOP_UP, MAX_GUARANTEES, nextLoanNo, processingFee } from './loans-rules';
+import { blockPerGuarantor, eligibleUpTo, EMI_DAYS, firstDueDate, GUARANTOR_BLOCK_BP, MAX_GUARANTEES, nextLoanNo, processingFee } from './loans-rules';
 import { accountLiens, loanGuarantors, loanInstallments, loans } from './loans.schema';
 
 /** A loan that is still running: a member can have only one, and guarantees on these count. */
@@ -48,7 +48,7 @@ const orList = (xs: number[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')}
 /**
  * Loan origination (PRD §5.13–5.17, §6.4): eligibility, application (draft or submitted),
  * guarantors, blocking guarantor funds (liens), approval with a code, rejection, and issue
- * (disbursal through the PostingService, fee and shares taken out, schedule fixed).
+ * (disbursal through the PostingService, the processing fee taken out, schedule fixed).
  */
 @Injectable()
 export class LoansService implements OnModuleInit {
@@ -100,21 +100,19 @@ export class LoansService implements OnModuleInit {
     return this.db.select().from(loanSchemes).where(eq(loanSchemes.active, true)).orderBy(asc(loanSchemes.sortOrder));
   }
 
-  /** Deposits (SB, CD, RD, FD), what is free in them, and shares held. */
+  /** Deposits (SB, CD, RD, FD) and what is free in them. */
   private async depositFacts(memberId: string, tx: DbOrTx = this.db) {
-    const [r] = await this.rows<{ savings: string; compulsory: string; deposits: string; free: string; share: string }>(
+    const [r] = await this.rows<{ savings: string; compulsory: string; deposits: string; free: string }>(
       sql`
       select coalesce(sum(balance_paise) filter (where product = 'SB'), 0) as savings,
              coalesce(sum(balance_paise) filter (where product = 'CD'), 0) as compulsory,
              coalesce(sum(balance_paise) filter (where product in ('SB', 'CD', 'RD', 'FD')), 0) as deposits,
              coalesce(sum(balance_paise - blocked_paise - (select coalesce(sum(h.amount_paise), 0) from transactions h where h.account_id = a.id and h.status = 'pending_countersign'))
-                      filter (where product in ('SB', 'CD', 'RD', 'FD')), 0) as free,
-             coalesce(sum(balance_paise) filter (where product = 'SHARE'), 0) as share
+                      filter (where product in ('SB', 'CD', 'RD', 'FD')), 0) as free
       from accounts a where member_id = ${memberId} and status = 'active'`,
       tx,
     );
-    const shareValue = (await this.policy.registrationFees()).shareValuePaise;
-    return { savingsPaise: n(r.savings), compulsoryPaise: n(r.compulsory), depositsPaise: n(r.deposits), freePaise: n(r.free), shares: Math.floor(n(r.share) / shareValue) };
+    return { savingsPaise: n(r.savings), compulsoryPaise: n(r.compulsory), depositsPaise: n(r.deposits), freePaise: n(r.free) };
   }
 
   private async runningLoanOf(memberId: string, exceptId?: string) {
@@ -155,8 +153,7 @@ export class LoansService implements OnModuleInit {
   private async deductions(principalPaise: number) {
     const fees = await this.policy.loanFees();
     const feePaise = processingFee(principalPaise, fees.processingFeeBp, fees.processingMinPaise);
-    const sharesPaise = LOAN_SHARE_TOP_UP * (await this.policy.registrationFees()).shareValuePaise;
-    return { feePaise, sharesPaise, netPaise: principalPaise - feePaise - sharesPaise };
+    return { feePaise, netPaise: principalPaise - feePaise }; // no share capital (Dec 2026): only the processing fee comes out
   }
 
   async quoteFor(principalPaise: number, rateBp: number, months: number) {
@@ -166,12 +163,11 @@ export class LoansService implements OnModuleInit {
 
   // ── Screens' reads ──────────────────────────────────────────────────────────────────────────
   async formOptions() {
-    const [schemes, fees, reg] = await Promise.all([this.schemes(), this.policy.loanFees(), this.policy.registrationFees()]);
+    const [schemes, fees] = await Promise.all([this.schemes(), this.policy.loanFees()]);
     return {
       schemes: schemes.map((s) => ({ code: s.code, name: s.name, rateBp: s.rateBp, maxAmountPaise: s.maxAmountPaise, tenuresMonths: s.tenuresMonths, guarantorsRequired: s.guarantorsRequired })),
       emiDays: [...EMI_DAYS],
       processingFee: { bp: fees.processingFeeBp, minPaise: fees.processingMinPaise },
-      shareTopUp: { shares: LOAN_SHARE_TOP_UP, valuePaise: reg.shareValuePaise },
       guarantorBlockPct: GUARANTOR_BLOCK_BP / 100,
       maxGuarantees: MAX_GUARANTEES,
       minAmountPaise: MIN_LOAN_PAISE,
@@ -469,13 +465,11 @@ export class LoansService implements OnModuleInit {
     const done = await this.db.transaction(async (tx) => {
       const [locked] = await tx.select().from(loans).where(eq(loans.id, loan.id)).for('update');
       if (locked.status !== 'ready_to_issue') throw new AppError(HttpStatus.CONFLICT, 'LOAN_STAGE', `${loan.loanNo} isn't ready to issue.`);
-      const { share } = await this.accountsService.membershipAccounts(tx, { id: member.id, memberNo: member.memberNo, branchId: member.branchId });
       const payoutSide: Omit<Leg, 'debitPaise' | 'creditPaise'> = input.payout === 'savings' ? { gl: 'SB', accountId: sb.id } : { gl: input.payout === 'cash' ? 'CASH' : 'BANK' };
       const legs: Leg[] = [
         { gl: 'LOANS', loanId: loan.id, debitPaise: loan.principalPaise, creditPaise: 0 },
         { ...payoutSide, debitPaise: 0, creditPaise: d.netPaise },
         { gl: 'FEE_INCOME', debitPaise: 0, creditPaise: d.feePaise },
-        { gl: 'SHARE', accountId: share.id, debitPaise: 0, creditPaise: d.sharesPaise },
       ];
       const posted = await this.posting.postLoan(
         tx,
@@ -487,7 +481,7 @@ export class LoansService implements OnModuleInit {
           loanId: loan.id,
           accountId: input.payout === 'savings' ? sb.id : null,
           legs,
-          narration: `Loan ${loan.loanNo} issued · fee ${rupees(d.feePaise)} and ${LOAN_SHARE_TOP_UP} shares deducted`,
+          narration: `Loan ${loan.loanNo} issued · fee ${rupees(d.feePaise)} deducted`,
           reference: input.reference,
         },
         postingActor(auth),
@@ -497,7 +491,7 @@ export class LoansService implements OnModuleInit {
       await tx.insert(loanInstallments).values(rows.map((r) => ({ loanId: loan.id, n: r.n, dueDate: r.dueDate, emiPaise: r.emiPaise, principalPaise: r.principalPaise, interestPaise: r.interestPaise })));
       await tx
         .update(loans)
-        .set({ status: 'active', issuedOn: today, issuedByStaffId: auth.staff.id, principalOutstandingPaise: loan.principalPaise, payoutMode: input.payout, feePaise: d.feePaise, sharesPaise: d.sharesPaise, netPaidPaise: d.netPaise })
+        .set({ status: 'active', issuedOn: today, issuedByStaffId: auth.staff.id, principalOutstandingPaise: loan.principalPaise, payoutMode: input.payout, feePaise: d.feePaise, netPaidPaise: d.netPaise })
         .where(eq(loans.id, loan.id));
       await this.audit.record(this.auditOf('loan.issued', loan.loanNo, auth, meta, { voucherNo: posted.receiptNo, netPaise: d.netPaise, payout: input.payout }), tx);
       return posted;

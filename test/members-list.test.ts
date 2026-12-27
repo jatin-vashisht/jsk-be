@@ -55,7 +55,7 @@ describe('Members list', () => {
     expect(names(body)).toEqual(['Sanjay Kumar Sharma', 'Harpreet Kaur', 'Sunita Devi', 'Ramesh Kumar Gupta', 'Naresh Bansal']);
     const ramesh = body.items.find((m: { fullName: string }) => m.fullName === 'Ramesh Kumar Gupta');
     expect(ramesh).toMatchObject({
-      memberNo: 'JSV-M-1001',
+      memberNo: '101001',
       mobile: '9811023456',
       joinedOn: '2019-03-14',
       isNew: false,
@@ -91,7 +91,7 @@ describe('Members list', () => {
 
   it('searches by name, member ID or mobile', async () => {
     expect(names((await list('?q=sunita')).body)).toEqual(['Sunita Devi']);
-    expect(names((await list('?q=jsv-m-1005')).body)).toEqual(['Naresh Bansal']);
+    expect(names((await list('?q=101005')).body)).toEqual(['Naresh Bansal']);
     expect(names((await list('?q=1005')).body)).toEqual(['Naresh Bansal']);
     expect(names((await list('?q=98110234')).body)).toEqual(['Ramesh Kumar Gupta']);
     expect(names((await list('?q=100%25')).body)).toEqual([]); // "100%" is literal text, not a wildcard
@@ -124,7 +124,7 @@ describe('Members list', () => {
     const lines = res.text.trim().split('\n');
     expect(lines[0]).toBe('Member ID,Name,Mobile,Membership,Status,KYC,Joined on,Active loans,Outstanding (₹),Overdue EMIs,Deposits (₹),Branch');
     expect(lines).toHaveLength(4);
-    expect(lines.find((l) => l.startsWith('JSV-M-1002'))).toBe('JSV-M-1002,Sunita Devi,9810000002,Nominal,Active,Verified,2021-08-02,0,0,0,38500,"Head Office, Badli"');
+    expect(lines.find((l) => l.startsWith('101002'))).toBe('101002,Sunita Devi,9810000002,Nominal,Active,Verified,2021-08-02,0,0,0,38500,"Head Office, Badli"');
   });
 
   it('every role can view the register (members.view); without it the list is refused', async () => {

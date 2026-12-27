@@ -26,8 +26,13 @@ const IMAGES: FileKind[] = ['jpg', 'png'];
 export const PURPOSES = {
   member_photo: { label: 'Passport-size photograph', owner: 'member', kinds: IMAGES, maxBytes: 2 * MB, multiple: false, required: true, kyc: false },
   member_signature: { label: 'Signature', owner: 'member', kinds: IMAGES, maxBytes: 2 * MB, multiple: false, required: true, kyc: false },
-  member_aadhaar: { label: 'Aadhaar card', owner: 'member', kinds: DOCS, maxBytes: 2 * MB, multiple: false, required: true, kyc: true },
-  member_pan: { label: 'PAN card', owner: 'member', kinds: DOCS, maxBytes: 2 * MB, multiple: false, required: true, kyc: true },
+  // Scanned registration documents (upstream frontend Dec 2026): PDF, JPG or PNG up to 5 MB.
+  member_aadhaar: { label: 'Aadhaar card', owner: 'member', kinds: DOCS, maxBytes: 5 * MB, multiple: false, required: true, kyc: true },
+  member_pan: { label: 'PAN card or signed Form 60', owner: 'member', kinds: DOCS, maxBytes: 5 * MB, multiple: false, required: false, kyc: true },
+  member_bank_proof: { label: 'Bank passbook or cancelled cheque', owner: 'member', kinds: DOCS, maxBytes: 5 * MB, multiple: false, required: false, kyc: true },
+  member_application: { label: 'Signed application form', owner: 'member', kinds: DOCS, maxBytes: 5 * MB, multiple: false, required: true, kyc: false },
+  member_address_proof: { label: 'Proof of current address', owner: 'member', kinds: DOCS, maxBytes: 5 * MB, multiple: false, required: false, kyc: true },
+  member_introducer: { label: "Introducer's declaration", owner: 'member', kinds: DOCS, maxBytes: 5 * MB, multiple: false, required: false, kyc: false },
   member_closure_request: { label: 'Signed closure request', owner: 'member', kinds: DOCS, maxBytes: 5 * MB, multiple: false, required: false, kyc: false },
   loan_application: { label: 'Signed application form', owner: 'loan', kinds: DOCS, maxBytes: 5 * MB, multiple: false, required: true, kyc: false },
   loan_income_proof: { label: 'Income proof (salary slip, ITR or bank statement)', owner: 'loan', kinds: DOCS, maxBytes: 5 * MB, multiple: true, required: true, kyc: false },
@@ -82,9 +87,9 @@ export function storageKey(purpose: Purpose, fileId: string, kind: FileKind, cre
   return `${area}/${y}/${m}/${fileId}.${kind}`;
 }
 
-/** The owner a number points at: JSV-M-… member, LN-… loan, STF-… staff. */
+/** The owner a number points at: 101249 member (account number), LN-… loan, STF-… staff. */
 export function ownerTypeOf(no: string): OwnerType | null {
-  if (/^JSV-M-\d+$/i.test(no)) return 'member';
+  if (/^10\d{4,}$/.test(no)) return 'member';
   if (/^LN-\d{4}-\d+$/i.test(no)) return 'loan';
   if (/^STF-\d+$/i.test(no)) return 'staff';
   return null;

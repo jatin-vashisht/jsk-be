@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Deploy (or update) the API on the EC2 from GitHub: pull, install, build, migrate + first-run set-up, restart.
+# Usage on the server: bash /opt/jsk-be/deploy/deploy.sh [--demo]
+set -euo pipefail
+cd /opt/jsk-be
+git fetch --quiet origin main && git reset --hard origin/main
+npm ci --no-audit --no-fund
+npm run build
+npm prune --omit=dev --no-audit --no-fund
+node dist/scripts/setup.js "$@"      # migrations + reference data (+ first super admin, or demo data with --demo)
+pm2 startOrReload deploy/ecosystem.config.cjs --update-env
+pm2 save
+curl -fsS http://127.0.0.1:4000/api/v1/health && echo " ← API healthy"

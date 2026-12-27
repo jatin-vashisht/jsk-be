@@ -27,7 +27,7 @@ export function factories(db: Db, ref: ReferenceIds) {
       const [row] = await db
         .insert(members)
         .values({
-          memberNo: o.no ?? `JSV-M-${String(1000 + m).padStart(4, '0')}`,
+          memberNo: o.no ?? `10${String(1000 + m).padStart(4, '0')}`,
           fullName: o.name ?? `Member ${m}`,
           mobile: `98${String(10000000 + m).padStart(8, '0')}`,
           status: o.status ?? 'active',

@@ -8,7 +8,7 @@ import { DepositsService } from './deposits.service';
 
 class DepositListQueryDto extends createZodDto(
   z.object({
-    tab: z.enum(['all', 'SB', 'RD', 'FD', 'blocked']).default('all').describe('Compulsory deposits and shares are "member capital", not listed here'),
+    tab: z.enum(['all', 'SB', 'RD', 'FD', 'blocked']).default('all').describe('Compulsory deposits are listed under member capital, not here'),
     status: z.enum(['active', 'closure_requested', 'all']).default('active'),
     branchId: z.uuid().optional(),
     q: z.string().trim().max(60).optional().describe('Account no., member name or ID, mobile'),
@@ -30,7 +30,8 @@ class DepositsOverviewDto extends createZodDto(
       interestPaidFyPaise: money,
     }),
     schemes: z.array(z.object({ product: z.string(), name: z.string(), rateBp: z.number().int(), accounts: z.number().int(), balancePaise: money, blockedPaise: money, sharePct: z.number() })),
-    memberCapital: z.object({ shareCapital: z.object({ paise: money, members: z.number().int() }), compulsory: z.object({ paise: money, members: z.number().int() }) }),
+    memberCapital: z.object({ compulsory: z.object({ paise: money, members: z.number().int() }) }),
+    members: z.number().int().describe('Members holding at least one deposit account'),
     branches: z.array(z.object({ id: z.uuid(), name: z.string() })).describe('Branch filter: open offices, plus any branch still holding deposit accounts'),
   }),
 ) {}

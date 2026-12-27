@@ -15,6 +15,7 @@ import { staffNotificationPreferences } from '../src/modules/staff/staff.schema'
 import { createTestApp, type TestApp } from './helpers/app';
 import { resetDb } from './helpers/db';
 import { factories } from './helpers/factories';
+import { validRegistration } from './helpers/registration';
 import { limitsNotEnforced } from './helpers/limits';
 import { createStaff, signIn, type TestStaff } from './helpers/staff';
 
@@ -79,7 +80,7 @@ describe('Notifications', () => {
     officer = await createStaff(t.db, ref, { role: 'LOAN_OFFICER', username: 'sunita.b' });
     await signAll();
     const f = factories(t.db, ref);
-    const ramesh = await f.member({ name: 'Ramesh Kumar Gupta', no: 'JSV-M-0412' });
+    const ramesh = await f.member({ name: 'Ramesh Kumar Gupta', no: '100412' });
     await f.account(ramesh.id, { product: 'SB', balance: 1_00_000, no: 'SB-0412' });
   });
 
@@ -171,11 +172,8 @@ describe('Notifications', () => {
   });
 
   it('a new member waits for whoever approves members; a loan for whoever approves loans; the decision goes to the loan officer', async () => {
-    const reg = await api('post', '/members', 'meena.k', {
-      fullName: 'Test Kumar Singh', guardianName: 'Ram Kumar Singh', dateOfBirth: '1988-05-20', gender: 'male', occupation: 'Shopkeeper', mobile: '9811045672',
-      email: 'test.singh@example.com', aadhaar: '4521 8890 7731', pan: 'abcps1234k', addressLine: 'H.No. 12, Gali 4', locality: 'Badli', city: 'Delhi', state: 'Delhi', pinCode: '110042',
-      membershipType: 'ordinary', shares: 2, nomineeName: 'Sunita Singh', nomineeRelation: 'spouse', bankAccount: '30451234567', ifsc: 'sbin0001234', bankName: 'State Bank of India', declaration: true,
-    }).expect(201);
+    const intro = (await factories(t.db, ref).member({ name: 'Mohan Lal Saini', no: '109001' })).memberNo;
+    const reg = await api('post', '/members', 'meena.k', validRegistration(intro, { paymentMode: 'upi', paymentReference: 'UPI-123456' })).expect(201);
     await dispatcher.runOnce();
     const m = (await bell('priya.s')).items[0];
     expect(m).toMatchObject({ title: 'New member waiting for approval', body: `Test Kumar Singh (${reg.body.member.memberNo}) · registered by ${meena.fullName}`, link: `/members/${reg.body.member.memberNo}` });
@@ -183,17 +181,17 @@ describe('Notifications', () => {
 
     // Loan: apply (officer) → block funds → waiting for approval → approve (manager) → back to the officer.
     const f = factories(t.db, ref);
-    const g1 = await f.member({ name: 'Sunita Devi', no: 'JSV-M-1002' });
+    const g1 = await f.member({ name: 'Sunita Devi', no: '101002' });
     await f.account(g1.id, { product: 'FD', balance: 1_00_000, no: 'FD-1002-01' });
-    const g2 = await f.member({ name: 'Mohan Lal', no: 'JSV-M-1003' });
+    const g2 = await f.member({ name: 'Mohan Lal', no: '101003' });
     await f.account(g2.id, { product: 'SB', balance: 60_000, no: 'SB-1003' });
-    const [ramesh] = await t.db.select().from(members).where(eq(members.memberNo, 'JSV-M-0412'));
+    const [ramesh] = await t.db.select().from(members).where(eq(members.memberNo, '100412'));
     await f.account(ramesh.id, { product: 'CD', balance: 50_000, no: 'CD-0412' });
-    const loan = await api('post', '/loans', 'sunita.b', { memberNo: 'JSV-M-0412', schemeCode: 'PERSONAL', purpose: 'Shop repairs', amountPaise: 1_00_000_00, tenureMonths: 12, emiDay: 5, guarantors: ['JSV-M-1002', 'JSV-M-1003'], submit: true }).expect(201);
+    const loan = await api('post', '/loans', 'sunita.b', { memberNo: '100412', schemeCode: 'PERSONAL', purpose: 'Shop repairs', amountPaise: 1_00_000_00, tenureMonths: 12, emiDay: 5, guarantors: ['101002', '101003'], submit: true }).expect(201);
     await api('post', `/loans/${loan.body.loanNo}/blocks`, 'sunita.b', {
       blocks: [
-        { memberNo: 'JSV-M-1002', accountNo: 'FD-1002-01', amountPaise: 20_000_00 },
-        { memberNo: 'JSV-M-1003', accountNo: 'SB-1003', amountPaise: 20_000_00 },
+        { memberNo: '101002', accountNo: 'FD-1002-01', amountPaise: 20_000_00 },
+        { memberNo: '101003', accountNo: 'SB-1003', amountPaise: 20_000_00 },
       ],
     }).expect(200);
     await dispatcher.runOnce();
@@ -220,15 +218,15 @@ describe('Notifications', () => {
     const notify = t.app.get(Notify);
     await expect(
       t.db.transaction(async (tx) => {
-        await notify.emit(tx, { type: 'member.registered', memberNo: 'JSV-M-9999', memberName: 'Nobody', byName: 'Test' });
+        await notify.emit(tx, { type: 'member.registered', memberNo: '109999', memberName: 'Nobody', byName: 'Test' });
         throw new Error('rolled back');
       }),
     ).rejects.toThrow('rolled back');
     expect(await t.db.select().from(outboxEvents)).toHaveLength(0);
 
     await t.db.insert(outboxEvents).values({ type: 'broken', payload: { type: 'loan.decided', toStaffId: 'not-a-uuid' } });
-    await notify.emit(t.db, { type: 'member.registered', memberNo: 'JSV-M-0412', memberName: 'Ramesh', byName: 'Test' }, 'once');
-    await notify.emit(t.db, { type: 'member.registered', memberNo: 'JSV-M-0412', memberName: 'Ramesh', byName: 'Test' }, 'once'); // same key: stored once
+    await notify.emit(t.db, { type: 'member.registered', memberNo: '100412', memberName: 'Ramesh', byName: 'Test' }, 'once');
+    await notify.emit(t.db, { type: 'member.registered', memberNo: '100412', memberName: 'Ramesh', byName: 'Test' }, 'once'); // same key: stored once
     const r = await dispatcher.runOnce();
     expect(r.events).toBe(2);
     const rows = await t.db.select().from(outboxEvents);
@@ -239,9 +237,9 @@ describe('Notifications', () => {
 
   it('daily jobs: the overdue scan at 11 AM once a day (with guarantor letters), the 7 PM summary, the cash summary when switched on, catching up after downtime', async () => {
     const f = factories(t.db, ref);
-    const borrower = await f.member({ name: 'Harish Kumar', no: 'JSV-M-1066' });
-    const g1 = await f.member({ name: 'Sunita Devi', no: 'JSV-M-1002' });
-    const g2 = await f.member({ name: 'Mohan Lal', no: 'JSV-M-1003' });
+    const borrower = await f.member({ name: 'Harish Kumar', no: '101066' });
+    const g1 = await f.member({ name: 'Sunita Devi', no: '101002' });
+    const g2 = await f.member({ name: 'Mohan Lal', no: '101003' });
     const { loan } = await f.loan(borrower.id, { issuedOn: '2026-08-12', firstDue: '2026-09-05', paidCount: 1 }); // EMI of 5 Oct unpaid: 38 days by 12 Nov
     await f.guarantor(loan.id, g1.id);
     await f.guarantor(loan.id, g2.id);
@@ -308,8 +306,8 @@ describe('Notifications', () => {
 
   it('with the guarantor alert switched off, loans are announced to staff but no letters are recorded', async () => {
     const f = factories(t.db, ref);
-    const borrower = await f.member({ name: 'Harish Kumar', no: 'JSV-M-1066' });
-    const g1 = await f.member({ name: 'Sunita Devi', no: 'JSV-M-1002' });
+    const borrower = await f.member({ name: 'Harish Kumar', no: '101066' });
+    const g1 = await f.member({ name: 'Sunita Devi', no: '101002' });
     const { loan } = await f.loan(borrower.id, { issuedOn: '2026-08-12', firstDue: '2026-09-05', paidCount: 1 });
     await f.guarantor(loan.id, g1.id);
     await t.db.update(societySettings).set({ guarantorAlert: false });

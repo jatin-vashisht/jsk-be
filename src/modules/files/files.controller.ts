@@ -32,7 +32,7 @@ export class FilesController {
     schema: {
       type: 'object',
       required: ['file', 'purpose'],
-      properties: { file: { type: 'string', format: 'binary' }, purpose: { type: 'string', enum: UPLOAD_PURPOSES }, owner: { type: 'string', description: 'JSV-M-1249 · LN-2026-0149 · STF-004 · me' } },
+      properties: { file: { type: 'string', format: 'binary' }, purpose: { type: 'string', enum: UPLOAD_PURPOSES }, owner: { type: 'string', description: '101249 · LN-2026-0149 · STF-004 · me' } },
     },
   })
   @ApiOperation({ summary: 'Upload a document (multipart). With an owner it becomes that record’s current file; without one it waits for its form to be saved' })

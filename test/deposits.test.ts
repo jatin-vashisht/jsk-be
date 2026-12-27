@@ -30,21 +30,21 @@ describe('Deposits overview, accounts list and passbook', () => {
     cashier = await createStaff(t.db, ref, { role: 'CASHIER', username: 'meena.k' });
     cookie = await signIn(t, 'meena.k');
     await factories(t.db, ref).member({ name: 'Ramesh Kumar Gupta' });
-    await api('post', '/members/JSV-M-1001/fees', { mode: 'cash' }).expect(201); // CD ₹500, share ₹100
-    await api('post', '/accounts', { memberNo: 'JSV-M-1001', product: 'SB', openingDepositPaise: 5_000_00, mode: 'cash' }).expect(201);
+    await api('post', '/members/101001/fees', { mode: 'cash' }).expect(201); // CD ₹500 and the ₹50 passbook fee (no share capital)
+    await api('post', '/accounts', { memberNo: '101001', product: 'SB', openingDepositPaise: 5_000_00, mode: 'cash' }).expect(201);
     t.clock.set('2026-11-12T11:10:00+05:30'); // small steps: the session stays alive (30-minute inactivity)
     await api('post', '/transactions', { kind: 'deposit', accountNo: 'SB-1001', amountPaise: 2_000_00, mode: 'upi', reference: 'UPI-445566' }).expect(201);
     t.clock.set('2026-11-12T11:20:00+05:30');
     await api('post', '/transactions', { kind: 'withdrawal', accountNo: 'SB-1001', amountPaise: 1_000_00, mode: 'cash' }).expect(201);
-    await api('post', '/accounts', { memberNo: 'JSV-M-1001', product: 'RD', instalmentPaise: 1_500_00, tenureMonths: 24, mode: 'cash' }).expect(201);
-    await api('post', '/accounts', { memberNo: 'JSV-M-1001', product: 'FD', principalPaise: 1_00_000_00, termMonths: 24, mode: 'cheque', reference: '004512' }).expect(201);
+    await api('post', '/accounts', { memberNo: '101001', product: 'RD', instalmentPaise: 1_500_00, tenureMonths: 24, mode: 'cash' }).expect(201);
+    await api('post', '/accounts', { memberNo: '101001', product: 'FD', principalPaise: 1_00_000_00, termMonths: 24, mode: 'cheque', reference: '004512' }).expect(201);
   });
 
   describe('passbook', () => {
     it('lists every entry with a running balance, opening and closing balances and totals', async () => {
       const { body } = await api('get', '/accounts/SB-1001/passbook?period=all').expect(200);
       expect(body).toMatchObject({
-        account: { accountNo: 'SB-1001', product: 'SB', productName: 'Savings', member: { memberNo: 'JSV-M-1001', fullName: 'Ramesh Kumar Gupta' } },
+        account: { accountNo: 'SB-1001', product: 'SB', productName: 'Savings', member: { memberNo: '101001', fullName: 'Ramesh Kumar Gupta' } },
         from: null,
         to: '2026-11-12',
         openingBalancePaise: 0,
@@ -85,7 +85,7 @@ describe('Deposits overview, accounts list and passbook', () => {
       expect(res.headers['content-disposition']).toBe('attachment; filename="passbook-SB-1001-2026-11-12.csv"');
       const lines = res.text.trim().split('\n');
       expect(lines[0]).toBe('Date,Txn ID,Receipt,Particulars,Mode,Reference,Debit (₹),Credit (₹),Balance (₹)');
-      expect(lines[3]).toBe('2026-11-12,TXN-200007,PAY-2026-27-000001,Cash withdrawal · SB-1001,cash,,1000,,6000');
+      expect(lines[3]).toBe('2026-11-12,TXN-200005,PAY-2026-27-000001,Cash withdrawal · SB-1001,cash,,1000,,6000');
     });
 
     it('404 for an unknown account; needs deposits.view', async () => {
@@ -102,7 +102,7 @@ describe('Deposits overview, accounts list and passbook', () => {
       await t.db.update(accountFdTerms).set({ maturityDate: '2026-12-01' }).where(eq(accountFdTerms.accountId, fd.id));
       const { body } = await api('get', '/deposits/overview').expect(200);
       expect(body.totals).toEqual({
-        depositsPaise: 1_07_500_00, // savings 6,000 + RD 1,500 + FD 1,00,000 (compulsory and shares are member capital)
+        depositsPaise: 1_07_500_00, // savings 6,000 + RD 1,500 + FD 1,00,000 (compulsory deposits are member capital)
         accounts: 3,
         changePct: null, // everything arrived this month
         blockedPaise: 2_000_00,
@@ -115,7 +115,8 @@ describe('Deposits overview, accounts list and passbook', () => {
         { product: 'RD', name: 'Recurring deposit', rateBp: 650, accounts: 1, balancePaise: 1_500_00, blockedPaise: 0, sharePct: 1.4 },
         { product: 'FD', name: 'Fixed deposit (2 years)', rateBp: 750, accounts: 1, balancePaise: 1_00_000_00, blockedPaise: 0, sharePct: 93 },
       ]);
-      expect(body.memberCapital).toEqual({ shareCapital: { paise: 100_00, members: 1 }, compulsory: { paise: 500_00, members: 1 } });
+      expect(body.memberCapital).toEqual({ compulsory: { paise: 500_00, members: 1 } });
+      expect(body.members).toBe(1);
       // For the Branch filter: open offices (not field zones), in display order.
       expect(body.branches).toEqual([
         { id: ref.branches.HO, name: 'Head Office, Badli' },
@@ -151,9 +152,9 @@ describe('Deposits overview, accounts list and passbook', () => {
       const lines = res.text.trim().split('\n');
       expect(lines[0]).toBe('Account,Member ID,Member,Mobile,Scheme,Rate (% p.a.),Balance (₹),Blocked (₹),Available (₹),Details,Status,Branch,Opened on');
       expect(lines).toHaveLength(4);
-      const [m] = await t.db.select().from(members).where(eq(members.memberNo, 'JSV-M-1001'));
-      expect(lines[3]).toBe(`SB-1001,JSV-M-1001,Ramesh Kumar Gupta,${m.mobile},Savings,4,6000,0,6000,Withdrawable,Active,"Head Office, Badli",2026-11-12`);
-      expect(lines[1]).toBe(`FD-1001-01,JSV-M-1001,Ramesh Kumar Gupta,${m.mobile},Fixed deposit,7.5,100000,0,100000,Matures 12 Nov 2028 · pays out to savings,Active,"Head Office, Badli",2026-11-12`);
+      const [m] = await t.db.select().from(members).where(eq(members.memberNo, '101001'));
+      expect(lines[3]).toBe(`SB-1001,101001,Ramesh Kumar Gupta,${m.mobile},Savings,4,6000,0,6000,Withdrawable,Active,"Head Office, Badli",2026-11-12`);
+      expect(lines[1]).toBe(`FD-1001-01,101001,Ramesh Kumar Gupta,${m.mobile},Fixed deposit,7.5,100000,0,100000,Matures 12 Nov 2028 · pays out to savings,Active,"Head Office, Badli",2026-11-12`);
       // Same filters as the list; 25 rows are more than one page of 10.
       for (let i = 0; i < 22; i++) await factories(t.db, ref).account(m.id, { product: 'RD', balance: 100, no: `RD-1001-${String(i + 20)}` });
       await t.db.update(accounts).set({ status: 'closure_requested' }).where(eq(accounts.accountNo, 'RD-1001-20'));
@@ -172,7 +173,7 @@ describe('Deposits overview, accounts list and passbook', () => {
         ['RD-1001-01', '₹1,500 a month · 1 of 24 paid'],
         ['SB-1001', 'Withdrawable'],
       ]);
-      expect(all.body.items[2]).toMatchObject({ product: 'SB', member: { memberNo: 'JSV-M-1001', fullName: 'Ramesh Kumar Gupta' }, rateBp: 400, balancePaise: 6_000_00, availablePaise: 6_000_00, status: 'active' });
+      expect(all.body.items[2]).toMatchObject({ product: 'SB', member: { memberNo: '101001', fullName: 'Ramesh Kumar Gupta' }, rateBp: 400, balancePaise: 6_000_00, availablePaise: 6_000_00, status: 'active' });
       expect((await api('get', '/deposits/accounts?tab=SB').expect(200)).body.total).toBe(1);
       await t.db.update(accounts).set({ blockedPaise: 1_000_00 }).where(eq(accounts.accountNo, 'SB-1001'));
       const blocked = await api('get', '/deposits/accounts?tab=blocked').expect(200);
@@ -188,7 +189,8 @@ describe('Deposits overview, accounts list and passbook', () => {
       const { body } = await api('get', '/deposits/overview', undefined, await signIn(t, 'solo')).expect(200);
       expect(body.totals).toMatchObject({ depositsPaise: 0, accounts: 0, changePct: null, maturing: { paise: 0, count: 0 } });
       expect(body.schemes.every((s: { sharePct: number }) => s.sharePct === 0)).toBe(true);
-      expect(body.memberCapital).toEqual({ shareCapital: { paise: 0, members: 0 }, compulsory: { paise: 0, members: 0 } });
+      expect(body.memberCapital).toEqual({ compulsory: { paise: 0, members: 0 } });
+      expect(body.members).toBe(0);
     });
 
     it('the change since the start of the month', async () => {

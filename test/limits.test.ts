@@ -109,22 +109,22 @@ describe('Daily work limits and top-ups', () => {
 
     it('what counts follows the rules: fees count, transfers only when switched on, a staff member can be excused per kind', async () => {
       await status(topUp([{ staffNo: cashier.staffNo, amountPaise: 50_000_00 }]), 201);
-      await factories(t.db, ref).member({ name: 'Sunita Devi', no: 'JSV-M-1002', status: 'pending_approval' });
-      await post('/members/JSV-M-1002/fees', { mode: 'cash' }).expect(201); // ₹750: fee, share, first deposit, passbook
-      await post('/accounts', { memberNo: 'JSV-M-1001', product: 'RD', instalmentPaise: 1_000_00, tenureMonths: 12, mode: 'transfer', sourceAccountNo: 'SB-1001' }).expect(201);
+      await factories(t.db, ref).member({ name: 'Sunita Devi', no: '101002', status: 'pending_approval' });
+      await post('/members/101002/fees', { mode: 'cash' }).expect(201); // ₹550: first compulsory deposit ₹500 + passbook ₹50 (no share capital)
+      await post('/accounts', { memberNo: '101001', product: 'RD', instalmentPaise: 1_000_00, tenureMonths: 12, mode: 'transfer', sourceAccountNo: 'SB-1001' }).expect(201);
       let me = (await get('/limits/me').expect(200)).body;
-      expect(me.usedPaise).toBe(750_00);
-      expect(me.byKind).toEqual({ fees: { paise: 250_00, entries: 3 }, deposits: { paise: 500_00, entries: 1 } });
+      expect(me.usedPaise).toBe(550_00);
+      expect(me.byKind).toEqual({ fees: { paise: 50_00, entries: 1 }, deposits: { paise: 500_00, entries: 1 } });
 
       await rules({ counts: { deposits: false, withdrawals: true, emis: true, loanPayouts: true, fees: true, transfers: true } });
       await pay('deposit', 2_000_00).expect(201); // deposits switched off
       await pay('deposit', 3_000_00, 'transfer', cashierCookie, { accountNo: 'RD-1001-01', sourceAccountNo: 'SB-1001' }).expect(201); // transfers on
       me = (await get('/limits/me').expect(200)).body;
-      expect(me.usedPaise).toBe(3_750_00);
+      expect(me.usedPaise).toBe(3_550_00);
 
       await t.db.update(staff).set({ limitCounts: { deposits: true, withdrawals: false, emis: true, fees: true, transfers: true } }).where(eq(staff.id, cashier.id));
       await pay('withdrawal', 1_000_00).expect(201); // this cashier's withdrawals don't count
-      expect((await get('/limits/me').expect(200)).body.usedPaise).toBe(3_750_00);
+      expect((await get('/limits/me').expect(200)).body.usedPaise).toBe(3_550_00);
     });
 
     it("largest single entry; with enforcement off nothing is blocked but usage is still kept", async () => {

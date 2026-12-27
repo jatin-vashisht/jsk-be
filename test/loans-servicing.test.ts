@@ -30,9 +30,9 @@ describe('Loans: EMIs to closure', () => {
   const blocked = async (no: string) => (await t.db.select().from(accounts).where(eq(accounts.accountNo, no)))[0].blockedPaise;
 
   async function issueLoan(amountPaise = 2_00_000_00, scheme = 'PERSONAL', tenureMonths = 24) {
-    await call('post', '/loans', { memberNo: 'JSV-M-1001', schemeCode: scheme, purpose: 'Shop stock', amountPaise, tenureMonths, emiDay: 5, guarantors: ['JSV-M-1002', 'JSV-M-1003'], submit: true }).expect(201);
+    await call('post', '/loans', { memberNo: '101001', schemeCode: scheme, purpose: 'Shop stock', amountPaise, tenureMonths, emiDay: 5, guarantors: ['101002', '101003'], submit: true }).expect(201);
     const block = amountPaise / 5;
-    await call('post', `/loans/${LOAN}/blocks`, { blocks: [{ memberNo: 'JSV-M-1002', accountNo: 'SB-1002', amountPaise: block }, { memberNo: 'JSV-M-1003', accountNo: 'SB-1003', amountPaise: block }] }).expect(200);
+    await call('post', `/loans/${LOAN}/blocks`, { blocks: [{ memberNo: '101002', accountNo: 'SB-1002', amountPaise: block }, { memberNo: '101003', accountNo: 'SB-1003', amountPaise: block }] }).expect(200);
     const c = await call('post', '/approvals/challenges', { action: 'loan.approve', recordId: LOAN }).expect(201);
     await call('post', `/loans/${LOAN}/approve`, { challengeId: c.body.challengeId, otp: '123456' }).expect(200);
     await call('post', `/loans/${LOAN}/issue`, { payout: 'savings' }).expect(200);
@@ -52,9 +52,9 @@ describe('Loans: EMIs to closure', () => {
     const f = factories(t.db, ref);
     const ramesh = await f.member({ name: 'Ramesh Kumar Gupta' });
     await f.account(ramesh.id, { product: 'SB', balance: 70_000, no: 'SB-1001' });
-    const sunita = await f.member({ name: 'Sunita Devi', no: 'JSV-M-1002' });
+    const sunita = await f.member({ name: 'Sunita Devi', no: '101002' });
     await f.account(sunita.id, { product: 'SB', balance: 60_000, no: 'SB-1002' });
-    const mohan = await f.member({ name: 'Mohan Lal', no: 'JSV-M-1003' });
+    const mohan = await f.member({ name: 'Mohan Lal', no: '101003' });
     await f.account(mohan.id, { product: 'SB', balance: 60_000, no: 'SB-1003' });
     await issueLoan(); // ₹2,00,000 · 12% · 24 months · EMI ₹9,415 from 5 Dec 2026
   });
@@ -73,7 +73,7 @@ describe('Loans: EMIs to closure', () => {
       instalments: [{ n: 1, paidPaise: 9_415_00, emiPaise: 9_415_00, fullyPaid: true }],
       outstandingAfterPaise: 1_92_585_00,
       closed: false,
-      member: { memberNo: 'JSV-M-1001', fullName: 'Ramesh Kumar Gupta' },
+      member: { memberNo: '101001', fullName: 'Ramesh Kumar Gupta' },
     });
     const l = await loanRow();
     expect(l.principalOutstandingPaise).toBe(1_92_585_00);
@@ -188,7 +188,7 @@ describe('Loans: EMIs to closure', () => {
 
   it('guarantors register, notices to guarantors of overdue loans, and the recovery list', async () => {
     const reg = (await call('get', '/guarantors').expect(200)).body;
-    expect(reg.items.map((g: { memberNo: string }) => g.memberNo)).toEqual(['JSV-M-1002', 'JSV-M-1003']);
+    expect(reg.items.map((g: { memberNo: string }) => g.memberNo)).toEqual(['101002', '101003']);
     expect(reg.items[0]).toMatchObject({ fullName: 'Sunita Devi', guaranteesInUse: 1, maxGuarantees: 3, blockedPaise: 40_000_00, loans: [{ loanNo: LOAN, borrower: 'Ramesh Kumar Gupta' }], status: 'regular' });
     expect((await call('get', '/guarantors/stats').expect(200)).body).toMatchObject({ guarantors: 2, runningGuarantees: 2, fundsBlocked: { paise: 80_000_00, accounts: 2 }, toNotify: 0 });
     expect(reg.counts).toEqual({ all: 2, overdue: 0, not_notified: 0, block_pending: 0 });
@@ -244,12 +244,12 @@ describe('Loans: EMIs to closure', () => {
   });
 
   it('list filters: part-paid EMIs, guarantor tabs (block pending, overdue), scheme and search', async () => {
-    const geeta = await factories(t.db, ref).member({ name: 'Geeta Sharma', no: 'JSV-M-1004' });
+    const geeta = await factories(t.db, ref).member({ name: 'Geeta Sharma', no: '101004' });
     await factories(t.db, ref).account(geeta.id, { product: 'SB', balance: 60_000, no: 'SB-1004' });
-    await call('post', '/loans', { memberNo: 'JSV-M-1004', schemeCode: 'BUSINESS', purpose: 'Tailoring machine', amountPaise: 50_000_00, tenureMonths: 12, emiDay: 10, guarantors: ['JSV-M-1002', 'JSV-M-1003'], submit: true }).expect(201);
+    await call('post', '/loans', { memberNo: '101004', schemeCode: 'BUSINESS', purpose: 'Tailoring machine', amountPaise: 50_000_00, tenureMonths: 12, emiDay: 10, guarantors: ['101002', '101003'], submit: true }).expect(201);
     const pending = (await call('get', '/guarantors?tab=block_pending').expect(200)).body;
     expect(pending.items).toHaveLength(2);
-    expect(pending.items[0]).toMatchObject({ memberNo: 'JSV-M-1002', guaranteesInUse: 2, status: 'block_pending', pendingPaise: 10_000_00, guaranteedPaise: 2_50_000_00 });
+    expect(pending.items[0]).toMatchObject({ memberNo: '101002', guaranteesInUse: 2, status: 'block_pending', pendingPaise: 10_000_00, guaranteedPaise: 2_50_000_00 });
     expect((await call('get', '/guarantors?scheme=EDUCATION').expect(200)).body.total).toBe(0);
     expect((await call('get', '/guarantors?q=mohan').expect(200)).body.items.map((g: { fullName: string }) => g.fullName)).toEqual(['Mohan Lal']);
     expect((await call('get', '/guarantors?q=geeta').expect(200)).body.total).toBe(2); // the borrower's name finds her guarantors
@@ -259,11 +259,11 @@ describe('Loans: EMIs to closure', () => {
     await pay(5_000_00).expect(201);
     expect((await call('get', '/repayments?tab=due&q=ramesh').expect(200)).body.items[0]).toMatchObject({ emiNo: 1, amountPaise: 9_415_00, paidPaise: 5_000_00, status: 'part_paid' });
     const csv = (await call('get', '/repayments/export.csv?tab=due').expect(200)).text;
-    expect(csv).toContain('Ramesh Kumar Gupta,JSV-M-1001,LN-2026-0001,1 of 24,2026-12-05,9415,Part paid');
+    expect(csv).toContain('Ramesh Kumar Gupta,101001,LN-2026-0001,1 of 24,2026-12-05,9415,Part paid');
 
     await at('2026-12-20T11:00:00+05:30');
     const overdue = (await call('get', '/guarantors?tab=overdue').expect(200)).body;
-    expect(overdue.items[0]).toMatchObject({ memberNo: 'JSV-M-1002', status: 'overdue', daysOverdue: 15 });
+    expect(overdue.items[0]).toMatchObject({ memberNo: '101002', status: 'overdue', daysOverdue: 15 });
     expect((await call('get', '/guarantors?tab=block_pending').expect(200)).body.total).toBe(2); // still waiting on LN-2026-0002 too
     expect((await call('get', '/guarantors?tab=not_notified').expect(200)).body.total).toBe(0); // overdue, not yet NPA
     expect((await call('post', '/guarantors/notify', {}).expect(200)).body).toEqual({ notified: 0, loans: 0 });

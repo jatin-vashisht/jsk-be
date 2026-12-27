@@ -2,10 +2,10 @@ import { ageingBucket, financialYearStart, REPORT_CATEGORIES, REPORT_CODES, repo
 import { parseCsvLine } from './reports.service';
 
 describe('report library (PRD §5.26)', () => {
-  it('has the 16 reports of the four categories, each with a unique code', () => {
-    expect(REPORTS).toHaveLength(16);
-    expect(new Set(REPORT_CODES).size).toBe(16);
-    expect(REPORT_CATEGORIES.map((c) => REPORTS.filter((r) => r.category === c).length)).toEqual([4, 4, 4, 4]);
+  it('has the 15 reports of the four categories, each with a unique code', () => {
+    expect(REPORTS).toHaveLength(15);
+    expect(new Set(REPORT_CODES).size).toBe(15);
+    expect(REPORT_CATEGORIES.map((c) => REPORTS.filter((r) => r.category === c).length)).toEqual([4, 4, 3, 4]); // Deposits & members lost the share capital register
     expect(reportDef('audit-log')).toMatchObject({ screen: '/audit-log', params: null });
     expect(reportDef('member-statement')?.params?.[0]).toMatchObject({ name: 'memberNo', required: true });
     expect(reportDef('nope')).toBeUndefined();
@@ -24,9 +24,9 @@ describe('report library (PRD §5.26)', () => {
   it('names files after the report and what was asked for; financial years start on 1 April', () => {
     expect(reportFileName('trial-balance', { date: '2026-11-12' })).toBe('trial-balance-2026-11-12.csv');
     expect(reportFileName('profit-loss', { from: '2026-04-01', to: '2026-11-12' })).toBe('profit-loss-2026-04-01-to-2026-11-12.csv');
-    expect(reportFileName('member-statement', { memberNo: 'JSV-M-0412' })).toBe('member-statement-JSV-M-0412.csv');
+    expect(reportFileName('member-statement', { memberNo: '100412' })).toBe('member-statement-100412.csv');
     expect(reportFileName('fd-maturity', { days: 60 })).toBe('fd-maturity-60-days.csv');
-    expect(reportFileName('share-capital', {})).toBe('share-capital.csv');
+    expect(reportFileName('guarantor-exposure', {})).toBe('guarantor-exposure.csv');
     expect(financialYearStart('2026-11-12')).toBe('2026-04-01');
     expect(financialYearStart('2027-03-31')).toBe('2026-04-01');
     expect(financialYearStart('2027-04-01')).toBe('2027-04-01');

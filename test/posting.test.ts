@@ -59,7 +59,7 @@ describe('Posting money (deposits and withdrawals)', () => {
         mode: 'cash',
         amountPaise: 2_500_00,
         remarks: 'Monthly saving',
-        member: { memberNo: 'JSV-M-1001', fullName: 'Ramesh Kumar Gupta' },
+        member: { memberNo: '101001', fullName: 'Ramesh Kumar Gupta' },
         account: { accountNo: 'SB-1001', product: 'SB', balanceBeforePaise: 10_000_00, balanceAfterPaise: 12_500_00 },
         postedBy: { staffNo: cashier.staffNo, fullName: cashier.fullName },
         branch: { name: 'Badli Branch' },
@@ -153,7 +153,7 @@ describe('Posting money (deposits and withdrawals)', () => {
 
     it('the source must be the same member’s savings account', async () => {
       const f = factories(t.db, ref);
-      const other = await f.member({ name: 'Someone Else', no: 'JSV-M-1002' });
+      const other = await f.member({ name: 'Someone Else', no: '101002' });
       await f.account(other.id, { product: 'SB', balance: 50_000, no: 'SB-1002' });
       const r = await post({ kind: 'deposit', accountNo: 'RD-1001-01', amountPaise: 100_00, mode: 'transfer', sourceAccountNo: 'SB-1002' }).expect(400);
       expect(r.body.fieldErrors).toEqual({ sourceAccountNo: "Pick one of this member's own savings accounts" });
@@ -213,7 +213,7 @@ describe('Posting money (deposits and withdrawals)', () => {
       const [sb] = await t.db.select().from(accounts).where(eq(accounts.accountNo, 'SB-1001'));
       await expect(svc.post({ type: 'deposit', mode: 'cash', amountPaise: 100, memberId, accountId: '00000000-0000-7000-8000-000000000001', narration: 'x' }, actor(), {})).rejects.toMatchObject({ status: 404 });
       await expect(svc.post({ type: 'fee', mode: 'cash', amountPaise: 100, memberId: '00000000-0000-7000-8000-000000000002', narration: 'x' }, actor(), {})).rejects.toMatchObject({ status: 404 });
-      const other = await factories(t.db, ref).member({ name: 'Other', no: 'JSV-M-1002' });
+      const other = await factories(t.db, ref).member({ name: 'Other', no: '101002' });
       await expect(svc.post({ type: 'deposit', mode: 'cash', amountPaise: 100, memberId: other.id, accountId: sb.id, narration: 'x' }, actor(), {})).rejects.toMatchObject({ response: { code: 'WRONG_MEMBER' } });
     });
 

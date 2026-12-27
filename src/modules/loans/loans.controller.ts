@@ -80,7 +80,7 @@ export class LoansController {
 
   @Get('form-options')
   @RequirePermissions('loans.view')
-  @ApiOperation({ summary: 'New loan form: schemes (rate, maximum, tenures, guarantors), EMI days, fee, share and guarantor rules' })
+  @ApiOperation({ summary: 'New loan form: schemes (rate, maximum, tenures, guarantors), EMI days, fee and guarantor rules' })
   @ApiOkResponse({ type: LoanFormOptionsDto })
   formOptions() {
     return this.loans.formOptions();
@@ -88,7 +88,7 @@ export class LoansController {
 
   @Get('eligibility/:memberNo')
   @RequirePermissions('loans.view')
-  @ApiOperation({ summary: 'Borrower card: status, KYC, deposits, shares, running loan, eligible up to, problems' })
+  @ApiOperation({ summary: 'Borrower card: status, KYC, deposits, running loan, eligible up to, problems' })
   @ApiOkResponse({ type: EligibilityDto })
   eligibility(@Param('memberNo') memberNo: string) {
     return this.loans.eligibility(memberNo);
@@ -164,7 +164,7 @@ export class LoansController {
   @Post(':loanNo/issue')
   @HttpCode(200)
   @RequirePermissions('loans.view', 'cash.post')
-  @ApiOperation({ summary: 'Issue: pay out to savings, by NEFT or cash (fee and shares deducted); the schedule is fixed' })
+  @ApiOperation({ summary: 'Issue: pay out to savings, by NEFT or cash (processing fee deducted); the schedule is fixed' })
   @ApiOkResponse({ type: IssuedDto })
   issue(@Param('loanNo') loanNo: string, @Body() body: IssueDto, @CurrentAuth() auth: AuthContext, @Req() req: Request) {
     return this.loans.issue(loanNo, body, auth, requestMeta(req, auth.sessionId));

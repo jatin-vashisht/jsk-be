@@ -33,7 +33,13 @@ export class SignInLimit {
       const r = this.take(req.ip ?? 'unknown');
       if (r.ok) return next();
       res.setHeader('Retry-After', String(r.retryAfterSeconds));
-      res.status(429).json({ statusCode: 429, code: 'TOO_MANY_REQUESTS', message: `Too many sign-in attempts from this network. Try again in ${Math.ceil(r.retryAfterSeconds / 60)} minutes.`, fieldErrors: {} });
+      res.status(429).json({ statusCode: 429, code: 'TOO_MANY_REQUESTS', message: `Too many sign-in attempts from this network. Try again in ${minutes(r.retryAfterSeconds)}.`, fieldErrors: {} });
     };
   }
+}
+
+/** 61 s → "2 minutes", 30 s → "1 minute". */
+export function minutes(seconds: number): string {
+  const m = Math.max(1, Math.ceil(seconds / 60));
+  return m === 1 ? '1 minute' : `${m} minutes`;
 }

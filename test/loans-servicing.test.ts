@@ -183,7 +183,7 @@ describe('Loans: EMIs to closure', () => {
     expect(overdue.items[0]).toMatchObject({ emiNo: 2, dueOn: '2027-01-05', status: 'overdue', daysOverdue: 7 });
     expect((await call('get', '/repayments?tab=due&q=nobody').expect(200)).body.items).toHaveLength(0);
     const csv = await call('get', '/repayments/export.csv?tab=overdue').expect(200);
-    expect(csv.text.split('\n')[0]).toBe('Borrower,Member ID,Loan,EMI,Due on,Amount (₹),Status');
+    expect(csv.text.split('\n')[0]).toBe('Borrower,Member A/c,Loan,EMI,Due on,Amount (₹),Status');
   });
 
   it('guarantors register, notices to guarantors of overdue loans, and the recovery list', async () => {

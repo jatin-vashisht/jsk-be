@@ -152,7 +152,7 @@ describe('Transactions register and receipts', () => {
     expect(res.headers['content-type']).toMatch(/text\/csv/);
     expect(res.headers['content-disposition']).toBe('attachment; filename="transactions-2026-11-12.csv"');
     const lines = res.text.trim().split('\n');
-    expect(lines[0]).toBe('Date,Time,Txn ID,Receipt,Type,Member ID,Member,Account / loan,Mode,Reference,Amount (₹),Status,Posted by');
+    expect(lines[0]).toBe('Date,Time,Txn ID,Receipt,Type,Member A/c,Member,Account / loan,Mode,Reference,Amount (₹),Status,Posted by');
     expect(lines).toHaveLength(3);
     expect(lines[2]).toBe(`2026-11-12,11:00 AM,TXN-200003,PAY-2026-27-000001,Withdrawal,101001,Ramesh Kumar Gupta,SB-1001,cash,,-1000,Paid out,${cashier.fullName}`);
   });

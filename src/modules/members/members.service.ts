@@ -413,7 +413,7 @@ export class MembersService {
   async exportCsv(q: Omit<ListMembersQuery, 'page' | 'pageSize'>) {
     const rows = await this.listRows(q);
     return toCsv([
-      ['Member ID', 'Name', 'Mobile', 'Membership', 'Status', 'KYC', 'Joined on', 'Active loans', 'Outstanding (₹)', 'Overdue EMIs', 'Deposits (₹)', 'Branch'],
+      ['Member A/c', 'Name', 'Mobile', 'Membership', 'Status', 'KYC', 'Joined on', 'Active loans', 'Outstanding (₹)', 'Overdue EMIs', 'Deposits (₹)', 'Branch'],
       ...rows.map((r) => [
         r.memberNo,
         r.fullName,

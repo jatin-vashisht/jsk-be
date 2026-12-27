@@ -268,7 +268,7 @@ export class DayBookService {
     return {
       filename: `day-book-${b.date}.csv`,
       csv: toCsv([
-        ['Time', 'Voucher', 'Member ID', 'Member', 'Head', 'Detail', 'Mode', 'Receipt (₹)', 'Payment (₹)', 'Staff', 'Branch'],
+        ['Time', 'Voucher', 'Member A/c', 'Member', 'Head', 'Detail', 'Mode', 'Receipt (₹)', 'Payment (₹)', 'Staff', 'Branch'],
         ...b.entries.map((e) => [e.time, e.voucher, e.member?.memberNo, e.member?.fullName, e.head, e.detail, e.mode, e.receiptPaise ? e.receiptPaise / 100 : '', e.paymentPaise ? e.paymentPaise / 100 : '', e.staff?.fullName, e.branch.name]),
       ]),
     };

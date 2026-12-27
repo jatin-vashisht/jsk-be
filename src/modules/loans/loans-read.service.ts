@@ -149,7 +149,7 @@ export class LoansReadService {
     return {
       filename: `loans-${today}.csv`,
       csv: toCsv([
-        ['Loan no.', 'Member ID', 'Borrower', 'Scheme', 'Amount (₹)', 'Rate %', 'Tenure (months)', 'EMI (₹)', 'Outstanding (₹)', 'Next due', 'Status'],
+        ['Loan no.', 'Member A/c', 'Borrower', 'Scheme', 'Amount (₹)', 'Rate %', 'Tenure (months)', 'EMI (₹)', 'Outstanding (₹)', 'Next due', 'Status'],
         ...rows.map((row) => this.item(row, today)).map((i) => [i.loanNo, i.borrower.memberNo, i.borrower.fullName, i.scheme.name, r(i.amountPaise), i.rateBp / 100, i.tenureMonths, r(i.emiPaise), r(i.outstandingPaise), i.nextDue, i.statusLabel]),
       ]),
     };

@@ -190,7 +190,7 @@ export class ReportsService {
   private async dayBookTable(date: IsoDate, cashOnly: boolean, auth: AuthContext): Promise<Table> {
     const b = await this.dayBook.get({ date, cashOnly }, auth);
     return {
-      header: ['Time', 'Voucher', 'Member ID', 'Member', 'Head', 'Detail', 'Mode', 'Receipt (₹)', 'Payment (₹)', 'Staff', 'Branch'],
+      header: ['Time', 'Voucher', 'Member A/c', 'Member', 'Head', 'Detail', 'Mode', 'Receipt (₹)', 'Payment (₹)', 'Staff', 'Branch'],
       rows: [
         ['', '', '', '', 'Opening cash', '', '', r(b.cash.openingPaise), '', '', ''],
         ...b.entries.map((e) => [e.time, e.voucher, e.member?.memberNo, e.member?.fullName, e.head, e.detail, e.mode, e.receiptPaise ? r(e.receiptPaise) : '', e.paymentPaise ? r(e.paymentPaise) : '', e.staff?.fullName, e.branch.name]),
@@ -318,7 +318,7 @@ export class ReportsService {
   private async overdue(): Promise<Table> {
     const { items } = await this.loanLists.recovery();
     return {
-      header: ['Loan', 'Member ID', 'Borrower', 'Mobile', 'Overdue since', 'Days overdue', 'Ageing', 'Status', 'Overdue (₹)', 'Principal outstanding (₹)', 'Guarantors'],
+      header: ['Loan', 'Member A/c', 'Borrower', 'Mobile', 'Overdue since', 'Days overdue', 'Ageing', 'Status', 'Overdue (₹)', 'Principal outstanding (₹)', 'Guarantors'],
       rows: items.map((i) => [
         i.loanNo,
         i.borrower.memberNo,
@@ -342,7 +342,7 @@ export class ReportsService {
       from loans l join members m on m.id = l.member_id join loan_schemes s on s.id = l.scheme_id
       where l.issued_on between ${from} and ${to} order by l.issued_on, l.loan_no`);
     return {
-      header: ['Loan', 'Member ID', 'Member', 'Scheme', 'Issued on', 'Principal (₹)', 'Processing fee (₹)', 'Paid out (₹)', 'Paid by', 'Tenure (months)', 'Rate %'],
+      header: ['Loan', 'Member A/c', 'Member', 'Scheme', 'Issued on', 'Principal (₹)', 'Processing fee (₹)', 'Paid out (₹)', 'Paid by', 'Tenure (months)', 'Rate %'],
       rows: rows.map((x) => [x.loan_no, x.member_no, x.full_name, x.scheme, x.issued_on, r(x.principal), r(x.fee), r(x.net), x.mode, x.tenure, x.rate_bp / 100]),
     };
   }
@@ -350,7 +350,7 @@ export class ReportsService {
   private async guarantors(): Promise<Table> {
     const g = await this.loanLists.guarantors('all');
     return {
-      header: ['Member ID', 'Guarantor', 'Mobile', 'Guarantees in use', 'Loans', 'Guaranteed (₹)', 'Blocked (₹)', 'Status', 'Days overdue', 'Last notice'],
+      header: ['Member A/c', 'Guarantor', 'Mobile', 'Guarantees in use', 'Loans', 'Guaranteed (₹)', 'Blocked (₹)', 'Status', 'Days overdue', 'Last notice'],
       rows: g.items.map((i) => [i.memberNo, i.fullName, i.mobile, `${i.guaranteesInUse} of ${i.maxGuarantees}`, i.loans.map((l) => `${l.loanNo} (${l.borrower})`).join('; '), r(i.guaranteedPaise), r(i.blockedPaise), i.status, i.daysOverdue || '', i.notifiedOn ?? '']),
     };
   }
@@ -363,7 +363,7 @@ export class ReportsService {
       where a.status = 'active' and f.maturity_date between ${today} and ${addDays(today, days)} order by f.maturity_date, a.account_no`);
     const INSTR: Record<string, string> = { renew: 'Renew', payout_sb: 'Pay to savings', payout_bank: 'Pay to bank' };
     return {
-      header: ['FD', 'Member ID', 'Member', 'Opened on', 'Principal (₹)', 'Balance (₹)', 'Rate %', 'Matures on', 'At maturity'],
+      header: ['FD', 'Member A/c', 'Member', 'Opened on', 'Principal (₹)', 'Balance (₹)', 'Rate %', 'Matures on', 'At maturity'],
       rows: rows.map((x) => [x.account_no, x.member_no, x.full_name, x.opened_on, r(x.principal), r(x.balance), x.rate_bp / 100, x.maturity, INSTR[x.instruction] ?? x.instruction]),
     };
   }
@@ -375,7 +375,7 @@ export class ReportsService {
       where t.type = 'interest' and t.status = 'completed' and t.business_date between ${from} and ${to}
       group by m.member_no, m.full_name order by m.member_no`);
     return {
-      header: ['Member ID', 'Member', 'Interest credited (₹)', 'Credits', 'TDS deducted (₹)', 'Form 15G/H'],
+      header: ['Member A/c', 'Member', 'Interest credited (₹)', 'Credits', 'TDS deducted (₹)', 'Form 15G/H'],
       rows: rows.map((x) => [x.member_no, x.full_name, r(x.paise), n(x.c), 0, 'Not recorded']),
     };
   }
@@ -390,7 +390,7 @@ export class ReportsService {
       sql`select loan_no, status, principal_paise as principal, principal_outstanding_paise as outstanding, rate_bp, issued_on::text as issued_on from loans where member_id = ${m.id} and status <> 'draft' order by loan_no`,
     );
     return {
-      header: ['Member ID', 'Member', 'Kind', 'Number', 'Status', 'Opened / issued', 'Rate %', 'Balance or principal (₹)', 'Blocked or outstanding (₹)'],
+      header: ['Member A/c', 'Member', 'Kind', 'Number', 'Status', 'Opened / issued', 'Rate %', 'Balance or principal (₹)', 'Blocked or outstanding (₹)'],
       rows: [
         ...accounts.map((a) => [m.member_no, m.full_name, a.product, a.account_no, a.status, a.opened_on, a.rate_bp / 100, r(a.balance), r(a.blocked)]),
         ...loans.map((l) => [m.member_no, m.full_name, 'LOAN', l.loan_no, l.status, l.issued_on, l.rate_bp / 100, r(l.principal), r(l.outstanding)]),

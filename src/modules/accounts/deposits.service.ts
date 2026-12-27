@@ -112,7 +112,7 @@ export class DepositsService {
     return {
       filename: `deposit-accounts-${this.clock.today()}.csv`,
       csv: toCsv([
-        ['Account', 'Member ID', 'Member', 'Mobile', 'Scheme', 'Rate (% p.a.)', 'Balance (₹)', 'Blocked (₹)', 'Available (₹)', 'Details', 'Status', 'Branch', 'Opened on'],
+        ['Account', 'Member A/c', 'Member', 'Mobile', 'Scheme', 'Rate (% p.a.)', 'Balance (₹)', 'Blocked (₹)', 'Available (₹)', 'Details', 'Status', 'Branch', 'Opened on'],
         ...items.map((a) => [
           a.accountNo,
           a.member.memberNo,

@@ -178,7 +178,7 @@ export class TransactionsService {
     return {
       filename: `transactions-${this.clock.today()}.csv`,
       csv: toCsv([
-        ['Date', 'Time', 'Txn ID', 'Receipt', 'Type', 'Member ID', 'Member', 'Account / loan', 'Mode', 'Reference', 'Amount (₹)', 'Status', 'Posted by'],
+        ['Date', 'Time', 'Txn ID', 'Receipt', 'Type', 'Member A/c', 'Member', 'Account / loan', 'Mode', 'Reference', 'Amount (₹)', 'Status', 'Posted by'],
         ...rows.map((r) => {
           const i = this.item(r);
           return [

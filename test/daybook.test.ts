@@ -269,7 +269,7 @@ describe('Day book and day end', () => {
     expect(r.headers['content-type']).toContain('text/csv');
     expect(r.headers['content-disposition']).toBe('attachment; filename="day-book-2026-11-12.csv"');
     const lines = r.text.trim().split(/\r?\n/);
-    expect(lines[0]).toBe('Time,Voucher,Member ID,Member,Head,Detail,Mode,Receipt (₹),Payment (₹),Staff,Branch');
+    expect(lines[0]).toBe('Time,Voucher,Member A/c,Member,Head,Detail,Mode,Receipt (₹),Payment (₹),Staff,Branch');
     expect(lines).toHaveLength(2);
     expect(lines[1]).toContain('RCPT-2026-27-000001');
     expect(lines[1]).toContain('2000');

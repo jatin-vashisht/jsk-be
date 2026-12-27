@@ -14,7 +14,7 @@ export class ApplyDto extends createZodDto(
     amountPaise: z.number({ error: 'Enter the loan amount' }).int('Whole rupees only').multipleOf(100, 'Whole rupees only').positive('Enter the loan amount').optional().describe('paise'),
     tenureMonths: z.number().int().positive().optional(),
     emiDay: z.union([z.literal(5), z.literal(10), z.literal(15)], { error: 'Pick the 5th, 10th or 15th' }).optional(),
-    guarantors: z.array(z.string().trim().toUpperCase()).max(5).optional().describe('Member IDs'),
+    guarantors: z.array(z.string().trim().toUpperCase()).max(5).optional().describe('Account numbers of the guarantors'),
     submit: z.boolean().default(false).describe('false = save draft (only the borrower needed); true = check everything and send for guarantor funds'),
     documents: z
       .object({ applicationForm: z.uuid().optional(), incomeProof: z.array(z.uuid()).max(5).optional() })

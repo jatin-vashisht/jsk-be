@@ -280,7 +280,7 @@ describe('Loans: application to issue', () => {
     const csv = await call('get', '/loans/export.csv?tab=all&q=asha').expect(200);
     expect(csv.headers['content-disposition']).toBe('attachment; filename="loans-2026-11-12.csv"');
     const lines = csv.text.trim().split('\n');
-    expect(lines[0]).toBe('Loan no.,Member ID,Borrower,Scheme,Amount (₹),Rate %,Tenure (months),EMI (₹),Outstanding (₹),Next due,Status');
+    expect(lines[0]).toBe('Loan no.,Member A/c,Borrower,Scheme,Amount (₹),Rate %,Tenure (months),EMI (₹),Outstanding (₹),Next due,Status');
     expect(lines.slice(1)).toEqual([expect.stringMatching(/^LN-2026-\d{4},101005,Asha Rani,Emergency,50000,12,12,\d+,0,,Draft$/)]);
 
     const d = await call('get', `/loans/${loan.loanNo}`).expect(200);

@@ -150,7 +150,7 @@ describe('Deposits overview, accounts list and passbook', () => {
       expect(res.headers['content-type']).toMatch(/text\/csv/);
       expect(res.headers['content-disposition']).toBe('attachment; filename="deposit-accounts-2026-11-12.csv"');
       const lines = res.text.trim().split('\n');
-      expect(lines[0]).toBe('Account,Member ID,Member,Mobile,Scheme,Rate (% p.a.),Balance (₹),Blocked (₹),Available (₹),Details,Status,Branch,Opened on');
+      expect(lines[0]).toBe('Account,Member A/c,Member,Mobile,Scheme,Rate (% p.a.),Balance (₹),Blocked (₹),Available (₹),Details,Status,Branch,Opened on');
       expect(lines).toHaveLength(4);
       const [m] = await t.db.select().from(members).where(eq(members.memberNo, '101001'));
       expect(lines[3]).toBe(`SB-1001,101001,Ramesh Kumar Gupta,${m.mobile},Savings,4,6000,0,6000,Withdrawable,Active,"Head Office, Badli",2026-11-12`);

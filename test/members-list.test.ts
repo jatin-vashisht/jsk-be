@@ -122,7 +122,7 @@ describe('Members list', () => {
     const res = await t.request().get(`${URL}/export.csv?status=active`).set('Cookie', cookie).expect(200);
     expect(res.headers['content-type']).toMatch(/text\/csv/);
     const lines = res.text.trim().split('\n');
-    expect(lines[0]).toBe('Member ID,Name,Mobile,Membership,Status,KYC,Joined on,Active loans,Outstanding (₹),Overdue EMIs,Deposits (₹),Branch');
+    expect(lines[0]).toBe('Member A/c,Name,Mobile,Membership,Status,KYC,Joined on,Active loans,Outstanding (₹),Overdue EMIs,Deposits (₹),Branch');
     expect(lines).toHaveLength(4);
     expect(lines.find((l) => l.startsWith('101002'))).toBe('101002,Sunita Devi,9810000002,Nominal,Active,Verified,2021-08-02,0,0,0,38500,"Head Office, Badli"');
   });

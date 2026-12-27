@@ -87,7 +87,7 @@ export class LoanListsService {
     return {
       filename: `repayments-${tab}-${r.month}.csv`,
       csv: toCsv([
-        ['Borrower', 'Member ID', 'Loan', 'EMI', 'Due on', 'Amount (₹)', 'Status'],
+        ['Borrower', 'Member A/c', 'Loan', 'EMI', 'Due on', 'Amount (₹)', 'Status'],
         ...r.items.map((i) => [i.borrower.fullName, i.borrower.memberNo, i.loanNo, `${i.emiNo} of ${i.of}`, i.dueOn, i.amountPaise / 100, STATUS[i.status as keyof typeof STATUS]]),
       ]),
     };

@@ -15,6 +15,7 @@ export function limitKind(type: string, mode: string): LimitKind | null {
     case 'deposit':
       return 'deposits';
     case 'withdrawal':
+    case 'closure_payout': // a member's final settlement paid in cash
       return 'withdrawals';
     case 'fee':
     case 'share':

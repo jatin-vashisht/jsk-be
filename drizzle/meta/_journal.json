@@ -148,6 +148,13 @@
       "when": 1798378502658,
       "tag": "0020_nominee_position",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798398258269,
+      "tag": "0021_member_exit",
+      "breakpoints": true
     }
   ]
 }

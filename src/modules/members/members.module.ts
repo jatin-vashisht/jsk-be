@@ -1,3 +1,5 @@
+import { ApprovalsModule } from '../approvals/approvals.module';
+import { MemberClosureService } from './member-closure.service';
 import { Module } from '@nestjs/common';
 import { FilesModule } from '../files/files.module';
 import { AccountsModule } from '../accounts/accounts.module';
@@ -7,5 +9,5 @@ import { MembersController } from './members.controller';
 import { MembersService } from './members.service';
 
 /** Members & KYC. Uses StaffService for "registered/verified/approved by" names. */
-@Module({ imports: [StaffModule, AccountsModule, CashModule, FilesModule], controllers: [MembersController], providers: [MembersService], exports: [MembersService] })
+@Module({ imports: [StaffModule, AccountsModule, CashModule, FilesModule, ApprovalsModule], controllers: [MembersController], providers: [MembersService, MemberClosureService], exports: [MembersService] })
 export class MembersModule {}

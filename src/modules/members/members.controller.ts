@@ -23,6 +23,8 @@ import {
   VerifyKycDto,
 } from './members.dto';
 import { MembersService } from './members.service';
+import { MemberClosureService } from './member-closure.service';
+import { ClosureQuoteDto, DeactivateMemberDto, MemberDeactivatedDto } from './member-closure.dto';
 
 const meta = (req: Request, auth: AuthContext) => requestMeta(req, auth.sessionId);
 
@@ -31,7 +33,10 @@ const meta = (req: Request, auth: AuthContext) => requestMeta(req, auth.sessionI
 @ApiCookieAuth()
 @Controller('members')
 export class MembersController {
-  constructor(@Inject(MembersService) private readonly members: MembersService) {}
+  constructor(
+    @Inject(MembersService) private readonly members: MembersService,
+    @Inject(MemberClosureService) private readonly closure: MemberClosureService,
+  ) {}
 
   @Get()
   @RequirePermissions('members.view')
@@ -149,5 +154,23 @@ export class MembersController {
   @ApiOkResponse({ type: DeactivationChecksDto })
   deactivationChecks(@Param('memberNo') memberNo: string) {
     return this.members.deactivationChecks(memberNo);
+  }
+
+  @Get(':memberNo/closure')
+  @RequirePermissions('members.view')
+  @ApiOperation({ summary: 'Deactivation quote: the checks, each open account with closing interest, the total and whether cash is allowed' })
+  @ApiOkResponse({ type: ClosureQuoteDto })
+  async closureQuote(@Param('memberNo') memberNo: string) {
+    const { member: _m, priced: _p, ...q } = await this.closure.quote(memberNo);
+    return q;
+  }
+
+  @Post(':memberNo/deactivate')
+  @HttpCode(200)
+  @RequirePermissions('members.edit')
+  @ApiOperation({ summary: 'Deactivate: credit closing interest, pay out every account (NEFT, or cash up to the s.269T cap), close the accounts and the membership. Super admin approval code (action "member.deactivate")' })
+  @ApiOkResponse({ type: MemberDeactivatedDto })
+  deactivate(@Param('memberNo') memberNo: string, @Body() body: DeactivateMemberDto, @CurrentAuth() auth: AuthContext, @Req() req: Request) {
+    return this.closure.deactivate(memberNo, body, auth, meta(req, auth));
   }
 }

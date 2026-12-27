@@ -467,3 +467,20 @@ registration, `SMS_SENDER_ID`, `SMS_DLT_ENTITY_ID` and `SMS_DLT_TEMPLATE_OTP` sw
 production access and a higher spend limit (the sandbox allows only verified numbers and $1 a month), and later the
 DLT registration (PAN, TAN, GSTIN, CIN, letter of authorisation) for the cheaper local route.
 
+## DEC-24 · Deactivating a member pays the final settlement and closes everything (28 Dec 2026)
+
+**What.** `GET /members/:no/closure` shows the checks (no running loan, not a guarantor, no lien, no dues), every
+open account with its balance and closing interest, the total, and whether cash is allowed. `POST
+/members/:no/deactivate` (super admin code, action `member.deactivate`, for exactly that total) credits the closing
+interest, pays out every account on one PAY voucher (bank transfer with its UTR, or cash up to the s.269T cap of
+₹20,000), closes the accounts and the membership (reason, request date, notes, payout mode and reference are kept),
+attaches the signed closure request and writes the audit entry. All money goes through `PostingService` (new entry
+types `interest` and `closure_payout`; a cash payout counts as a withdrawal on the daily limit).
+
+**Why.** The audit (DEC-22) found the screen's final button did nothing and its numbers came from the old demo store
+(cash cap, a made-up closure charge, a fake code box). Closing interest is new money maths, so the rules are pure
+functions with tests (`closure-rules.ts`) and the assumptions below are flagged for the society.
+
+**Assumptions to confirm** (TRACKER A94–A97): daily-balance interest at the account's rate up to the closing day;
+fixed deposits closed early earn their rate minus 1%; no closure charges; one payout mode for all accounts.
+

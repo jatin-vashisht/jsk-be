@@ -348,7 +348,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-DAY-4 | Holiday calendar (which dates are working days) | Not needed with DEC-01: a day without entries simply has nothing to count | Only if strict business dates come back |
 | ~~SKIP-MEM-1~~ | ~~Collecting the registration fees~~ | **Done in module 7** (`POST /members/:memberNo/fees`). Whether a savings account also opens at registration is still PRD §14 Q4 (it can be opened any time with `POST /accounts`) | — |
 | SKIP-MEM-2 | ~~Document uploads at registration~~ (**done in module 13**: photo, signature, Aadhaar, PAN; the member profile has a Documents card; the closure request can be uploaded there). Still skipped: the closure request inside the Deactivate flow, which waits for deactivation itself (SKIP-MEM-3) | Deactivation is skipped | SKIP-MEM-3 |
-| SKIP-MEM-3 | Deactivation itself: settlement with interest, payout (NEFT/cash ≤ ₹20,000), closing accounts, super admin OTP. Only the checks exist | Needs deposits interest, posting and approval OTP | Modules 7–8 + SKIP-AUTH-6 |
+| SKIP-MEM-3 | Deactivation itself: settlement with interest, payout (NEFT/cash ≤ ₹20,000), closing accounts, super admin OTP. Only the checks exist | Needs deposits interest, posting and approval OTP | Modules 7–8 + SKIP-AUTH-6 **Done 28 Dec (DEC-24).** |
 | ~~SKIP-MEM-4~~ | ~~Member passbook~~ | **Done in module 7** (from the ledger) | — |
 | SKIP-MEM-5 | Re-KYC that changes name, date of birth, Aadhaar or PAN ("re-KYC due" can be cleared with a check; identity fields stay locked) | Not designed (gap G13) | Design |
 | SKIP-MEM-6 | Automatic "dormant" after 12 months without activity | Scheduled job | Module 12 |
@@ -461,6 +461,10 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | A91 | ⚖ The registration receipt is taken with the registration (one form): the registration fee and passbook fee are fee income, the **monthly deposit opens the savings account**, the first compulsory deposit goes to the CD account; ₹0 lines post nothing. Staff without cash permission who pick Cash register the member and leave the receipt to the counter (`POST /members/:no/fees`, from the typed amounts) | Members |
 | A92 | ⚖ Members registered before fees were typed collect the old receipt without shares: the society's registration fee, the first compulsory deposit and the passbook fee (no monthly deposit) | Members |
 | A93 | ⚖ The introducer must be an active member; the admission date can't be in the future; documents stay optional at the API (A76); scans up to 5 MB, photo and signature 2 MB | Members |
+| A94 | Closing interest (deactivation) | Savings, compulsory and recurring deposits earn interest on each day's closing balance at the account's rate / 365, from the later of the opening date and the last interest credit up to the closing day |
+| A95 | Closing interest on fixed deposits | Closed before maturity: simple interest from the opening date at the rate minus 1%. After maturity: the full rate up to the maturity date, nothing after it |
+| A96 | Closure charges | None. Old share-capital accounts are refunded at their balance without interest |
+| A97 | Final payout | All accounts are paid by the same mode on one PAY voucher; a bank transfer is made outside the app and recorded with its UTR; only the super admin approves |
 | A65 | Collecting EMIs and foreclosing need `repayments.create` + `cash.post` (cashiers, accountants, loan officers, recovery agents, branch managers, super admin); "Notify all" guarantors needs `loans.edit`; the Recovery list needs `repayments.view` | Permissions |
 | A55 | Branch managers (when allowed) top up staff of their own branch, never themselves, up to the "branch manager cap" in total per day; the daily maximum per person still applies | Daily limits |
 

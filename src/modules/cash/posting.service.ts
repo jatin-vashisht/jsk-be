@@ -19,7 +19,8 @@ export type PostingActor = { staffId: string; branchId: string; name: string; ro
 export type PostingMeta = { ip?: string | null; userAgent?: string | null; sessionId?: string | null };
 
 export type PostRequest = {
-  type: 'deposit' | 'withdrawal' | 'share' | 'fee';
+  /** interest: a credit from the society (no receipt); closure_payout: a member's final settlement (DEC-24). */
+  type: 'deposit' | 'withdrawal' | 'share' | 'fee' | 'interest' | 'closure_payout';
   mode: TxnMode;
   amountPaise: number;
   memberId: string;
@@ -188,17 +189,19 @@ export class PostingService {
       if (a && a.status !== 'active') throw closedAccount(a);
       if (a && a.memberId !== req.memberId) throw new AppError(HttpStatus.BAD_REQUEST, 'WRONG_MEMBER', `${a.accountNo} belongs to another member.`);
     }
-    const leaving = req.type === 'withdrawal' ? account : source;
+    const out = req.type === 'withdrawal' || req.type === 'closure_payout';
+    const leaving = out ? account : source;
     if (leaving) await this.assertAvailable(tx, leaving, req.amountPaise);
 
     const today = this.clock.today();
     const now = this.clock.now();
-    const direction = req.type === 'withdrawal' ? 'out' : 'in';
+    const direction = out ? 'out' : 'in';
     const held = req.type === 'withdrawal' && !!req.hold;
     // Cash uses the daily work limit when the money moves (a held withdrawal: when countersigned).
     if (!held) await this.limits.consume(tx, { staffId: actor.staffId, type: req.type, mode: req.mode, amountPaise: req.amountPaise, businessDate: today });
     const txnNo = await this.nextTxnNo(tx);
-    const receipt = held ? null : (req.receiptNo ?? (await this.nextReceiptNo(tx, direction === 'in' ? 'RCPT' : 'PAY')));
+    // Interest credits carry no receipt (nobody hands money over); everything else gets the next RCPT / PAY number.
+    const receipt = held || req.type === 'interest' ? null : (req.receiptNo ?? (await this.nextReceiptNo(tx, direction === 'in' ? 'RCPT' : 'PAY')));
 
     const [txn] = await tx
       .insert(transactions)

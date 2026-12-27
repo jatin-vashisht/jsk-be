@@ -420,3 +420,26 @@ Node process with a memory cap, and the 2 GB swap file stays.
 - *Job emails:* the 7 PM daily summary and overdue alerts go to every demo staff member, about 12–20 emails a day,
   well inside the free plan. Demo members have no email addresses, so nothing is sent to made-up inboxes.
 
+
+## DEC-21 · Aadhaar is checked in person; no fake OTP step (27 Dec 2026)
+
+**What.** The registration form no longer has "Verify Aadhaar with OTP". Staff check the member's original Aadhaar
+card, upload a copy and tick "I have verified the applicant's original KYC documents in person". Every new member is
+saved with KYC **Pending** until "KYC originals checked" is recorded on the profile (unchanged backend behaviour).
+
+**Why.** The step came from the frontend design and was never real: no OTP was sent, the code was always 123456,
+yet the form then said "Aadhaar verified". A genuine Aadhaar OTP comes from UIDAI to the mobile linked to the
+Aadhaar and can only be requested through a licensed provider (DigiLocker-based Aadhaar via Digio, Setu, Surepass…,
+roughly ₹3–10 a check, with a contract). The owner chose the honest in-person check for now (27 Dec); a real
+DigiLocker check can be added later with a provider's API key.
+
+## DEC-22 · Menu and pages follow the role's permissions (27 Dec 2026)
+
+**What.** `jsk-fe/src/lib/access.ts` lists which permission each staff page needs, mirroring the backend's
+`@RequirePermissions` on the API that page loads. The side menu hides what a role can't use, and opening such a page
+directly shows "You don't have access to this page". The member profile hides Passbook, Record payment, New loan
+and Deactivate the same way.
+
+**Why.** The full UI audit (`UI-AUDIT-2026-12-27.md`) found that every role except the super admin saw the whole
+menu and then got empty tables or an endless "Loading…" (data entry on Loans, loan officer on Deposits). The backend
+already refused the data; the screens just didn't say so. One list for menu and page keeps the two from drifting.

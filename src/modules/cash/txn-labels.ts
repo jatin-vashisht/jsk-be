@@ -28,6 +28,8 @@ export function txnLabel(r: Pick<TxnRow, 'type' | 'product'>): string {
       return 'Withdrawal';
     case 'emi':
       return 'EMI Repayment';
+    case 'part_payment':
+      return 'Part-payment';
     case 'disbursal':
       return 'Loan Disbursal';
     case 'fee':

@@ -169,6 +169,8 @@ describe('Transactions register and receipts', () => {
     expect(v.body).toMatchObject({ kind: 'voucher', postedBy: { fullName: cashier.fullName }, countersignedBy: { fullName: expect.stringContaining('BRANCH_MANAGER') } });
 
     await t.db.insert(transactions).values({ txnNo: 'TXN-300001', businessDate: '2026-11-12', postedAt: new Date('2026-11-12T05:30:00Z'), type: 'interest', mode: 'system', amountPaise: 25_00, direction: 'in', branchId: ref.branches.HO });
+    // Every register type can be filtered, including part-payments (they were refused with 400).
+    for (const type of ['part_payment', 'transfer']) await get(`/transactions?type=${type}`).expect(200);
     const { body } = await get('/transactions?type=interest').expect(200);
     expect(body.items[0]).toMatchObject({ txnNo: 'TXN-300001', typeLabel: 'Interest Credit', member: null, account: null, postedBy: null, receiptNo: null });
     const csv = (await get('/transactions/export.csv?period=all').expect(200)).text.trim().split('\n');

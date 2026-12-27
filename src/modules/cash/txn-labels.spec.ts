@@ -51,3 +51,10 @@ describe('transaction labels', () => {
     expect(parseArray(null)).toEqual([]);
   });
 });
+
+describe('txnLabel for part-payments', () => {
+  it('names a part-payment, not "Transfer"', () => {
+    expect(txnLabel({ type: 'part_payment', product: null })).toBe('Part-payment');
+    expect(txnLabel({ type: 'transfer', product: null })).toBe('Transfer');
+  });
+});

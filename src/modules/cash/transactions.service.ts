@@ -12,7 +12,7 @@ import type { PostingMeta } from './posting.service';
 import { statusLabel, txnLabel } from './txn-labels';
 
 export const REGISTER_PERIODS = ['today', '7d', '30d', 'all'] as const;
-export const REGISTER_TYPES = ['all', 'deposit', 'withdrawal', 'emi', 'disbursal', 'share', 'fee', 'interest', 'closure_payout', 'reversal'] as const;
+export const REGISTER_TYPES = ['all', 'deposit', 'withdrawal', 'emi', 'part_payment', 'disbursal', 'share', 'fee', 'interest', 'transfer', 'closure_payout', 'reversal'] as const;
 export const REGISTER_MODES = ['all', 'cash', 'upi', 'cheque', 'neft', 'transfer', 'auto_debit', 'system'] as const;
 export const REGISTER_STATUSES = ['all', 'completed', 'pending', 'failed', 'reversed'] as const;
 

@@ -399,3 +399,24 @@ Node process with a memory cap, and the 2 GB swap file stays.
 - *Neon project:* `jsk-crm` (curly-surf-58108122), Postgres 16, AWS Singapore, created 27 Dec 2026 on the owner's
   free plan. The server uses the direct address with `sslmode=verify-full`; first connection from Mumbai about 0.6 s,
   the 21 migrations about 23 s. Brevo stays the ICB sender for now (owner, 27 Dec); a JSK sender comes later.
+
+## DEC-20 · The test deployment is live; email through the owner's Brevo account (27 Dec 2026)
+
+**What.**
+- Frontend: Vercel project `jsk-crm` → **https://jsk-crm.vercel.app**, deployed with the CLI from `jsk-fe`
+  (`backend-integration`), `API_URL=https://15-252-53-196.sslip.io`, server functions in Mumbai (`bom1`).
+- Backend: EC2 t3.micro in Mumbai, one PM2 process (API and jobs), Redis on the box, uploads on the box's disk.
+- Email: the **owner's Brevo account** (free plan, 300 a day), not the other project's. Sender
+  `Jai Shri Vishnu Society <owner's Gmail>`; Brevo rewrites a free-mail sender to an address on its own signed domain
+  (`…@<account>.brevosend.com`, reply-to the Gmail), so the mail is authenticated and reaches the inbox.
+- Data: demo data and 12 demo staff; their codes go to plus-addresses of the owner's Gmail.
+
+**Why.**
+- *Owner's Brevo account:* the owner gave its API key and confirmed the test email arrived. The other project's key
+  was blocked by that account's "Authorised IPs" list, and JSK mail should not carry another project's name.
+- *Brevo's rewrite is acceptable for testing:* a Gmail address cannot be authenticated for Brevo's servers (Gmail's
+  DMARC), so without the rewrite sign-in codes would land in spam. **Before real use** the society needs its own
+  domain, authenticated in Brevo (SPF, DKIM, DMARC), and a sender on it.
+- *Job emails:* the 7 PM daily summary and overdue alerts go to every demo staff member, about 12–20 emails a day,
+  well inside the free plan. Demo members have no email addresses, so nothing is sent to made-up inboxes.
+

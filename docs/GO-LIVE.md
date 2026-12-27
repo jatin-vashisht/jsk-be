@@ -3,6 +3,15 @@
 Status on **27 Dec 2026**. This page lists what still stands between the code and a production deployment on AWS,
 on my side and on yours. The plan for the first (test) deployment is decided: section 1 and `DECISIONS.md` DEC-17.
 
+**The test deployment is live (27 Dec 2026, DEC-20):**
+- Staff app: **https://jsk-crm.vercel.app** (Vercel, functions in Mumbai), forwarding `/api/v1` to the API.
+- API: **https://15-252-53-196.sslip.io** (EC2 t3.micro, Mumbai, PM2 `jsk-api` with the jobs inside), database on
+  Neon (`jsk-crm`, Singapore), email through the owner's Brevo account.
+- Demo data and 12 demo staff: sign in with a username (e.g. `krishna.v`, super admin) and `SETUP_DEMO_PASSWORD`
+  from `jsk-crm/secrets/jsk-server.env`; the code arrives at `<owner>+<username>@gmail.com`.
+- Updating: backend `ssh jsk 'bash /opt/jsk-be/deploy/deploy.sh'` (pulls `main`); frontend `vercel deploy --prod`
+  from `jsk-fe` on `backend-integration`.
+
 ---
 
 ## 1. Decided plan for the test deployment (DEC-17, 27 Dec)
@@ -63,11 +72,11 @@ retention on the chosen plan, or keep a nightly `pg_dump` to S3.
 
 | # | Item | Notes |
 |---|---|---|
-| O1 | **New EC2** (section 1) and an `ssh jsk` entry for it | |
-| O2 | **Neon project** in AWS Singapore, Postgres 16. Put its connection string in `jsk-crm/secrets/neon.env` as `DATABASE_URL=…`; I copy the file to the server without opening it | Keeps the password out of the chat |
-| O3 | **File storage:** an S3 bucket in Mumbai plus an EC2 role that can use it ([`AWS-SETUP.md`](AWS-SETUP.md)), or files on the EC2's disk for this test | Default: the EC2's disk |
-| O4 | Sender address: JSK emails come from the existing Brevo account's verified sender unless you want another | Brevo key reused from the owner's existing account |
-| O5 | `FIELD_ENCRYPTION_KEY`: I generate it on the server; you keep a copy in a password manager | If it is lost, the stored Aadhaar, PAN and bank numbers can't be read |
+| O1 | **New EC2** (section 1) and an `ssh jsk` entry for it | ✅ Done 27 Dec |
+| O2 | **Neon project** in AWS Singapore, Postgres 16. Put its connection string in `jsk-crm/secrets/neon.env` as `DATABASE_URL=…`; I copy the file to the server without opening it | ✅ Done 27 Dec: created through the Neon MCP at the owner's request (`jsk-crm`, curly-surf-58108122) |
+| O3 | **File storage:** an S3 bucket in Mumbai plus an EC2 role that can use it ([`AWS-SETUP.md`](AWS-SETUP.md)), or files on the EC2's disk for this test | EC2 disk for the test (`/opt/jsk-be/storage`) |
+| O4 | Sender address: JSK emails come from the existing Brevo account's verified sender unless you want another | ✅ The owner's Brevo account (API key from the owner, 27 Dec); Brevo shows a brevosend.com address with the owner's Gmail as reply-to until a domain is set up |
+| O5 | `FIELD_ENCRYPTION_KEY`: I generate it on the server; you keep a copy in a password manager | ✅ Generated on the server; copy in `jsk-crm/secrets/jsk-server.env`. If it is lost, the stored Aadhaar, PAN and bank numbers can't be read |
 
 **Before the real go-live (not needed for the test):**
 - The society's real data for the first-run set-up: name, registration number, address, branches, the super admin, rates and limits.

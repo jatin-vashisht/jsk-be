@@ -396,4 +396,6 @@ Node process with a memory cap, and the 2 GB swap file stays.
   200–300 MB, estimated) a single process leaves about 400 MB of the 1 GB free. A t3.nano (0.5 GB) does not
   fit without living on swap.
 - *Elastic IP:* the free `sslip.io` API host name is made from the server's IP, so the IP must not change.
-
+- *Neon project:* `jsk-crm` (curly-surf-58108122), Postgres 16, AWS Singapore, created 27 Dec 2026 on the owner's
+  free plan. The server uses the direct address with `sslmode=verify-full`; first connection from Mumbai about 0.6 s,
+  the 21 migrations about 23 s. Brevo stays the ICB sender for now (owner, 27 Dec); a JSK sender comes later.

@@ -15,7 +15,7 @@ browser ──https──► Vercel (Next.js) ──/api/v1/*──https──�
 |---|---|
 | EC2 in Mumbai (ap-south-1): Ubuntu 24.04, t3.micro or t3.small, 20 GB gp3, Elastic IP, ports 22 (owner's IP)/80/443, reachable as `ssh jsk` | Steps 2–5 |
 | Neon connection string (Postgres 16, AWS Singapore), in `jsk-crm/secrets/neon.env` as `DATABASE_URL=…` | Copied into `/opt/jsk-be/.env` |
-| Brevo API key and verified sender (reused from the owner's existing Brevo account) | `BREVO_API_KEY`, `MAIL_FROM` |
+| Brevo API key and verified sender (reused from the owner's existing Brevo account). **Add the server's IP under Brevo → Security → Authorised IPs**, or Brevo answers 401 "unrecognised IP address" and no sign-in code is sent | `BREVO_API_KEY`, `MAIL_FROM` |
 | The owner's email for sign-in codes (demo staff get plus-addresses of it) | `DEMO_STAFF_EMAIL` |
 
 ## 2. Prepare the server (once)
@@ -32,7 +32,7 @@ Until the society has a domain, use the free `sslip.io` name of the server's pub
 
 ```bash
 ssh jsk "sudo cp /opt/jsk-be/deploy/nginx-jsk-api.conf /etc/nginx/conf.d/jsk-api.conf && sudo sed -i 's/API_HOST/13-250-10-20.sslip.io/' /etc/nginx/conf.d/jsk-api.conf && sudo nginx -t && sudo systemctl reload nginx"
-ssh jsk "sudo certbot --nginx -d 13-250-10-20.sslip.io --non-interactive --agree-tos -m <owner email> --redirect"
+ssh jsk "sudo certbot --nginx -d 13-250-10-20.sslip.io --non-interactive --agree-tos --register-unsafely-without-email --redirect"
 ```
 
 ## 4. `/opt/jsk-be/.env` on the server
@@ -46,7 +46,7 @@ PORT=4000
 APP_URL=https://<vercel address>
 CORS_ORIGINS=https://<vercel address>
 TRUST_PROXY_HOPS=2                 # Vercel, then nginx
-DATABASE_URL=<from secrets/neon.env, with ?sslmode=require>
+DATABASE_URL=<Neon's DIRECT address (host without -pooler), ending ?sslmode=verify-full>
 DATABASE_POOL_MAX=10
 REDIS_URL=redis://127.0.0.1:6379/0
 COOKIE_SECURE=true
@@ -66,6 +66,14 @@ SETUP_DEMO_PASSWORD=<10+ characters, upper and lower case and a digit>
 
 For a real go-live, leave out the two demo lines and set `SETUP_ADMIN_USERNAME`, `SETUP_ADMIN_NAME`,
 `SETUP_ADMIN_EMAIL`, `SETUP_ADMIN_MOBILE`, `SETUP_ADMIN_PASSWORD` instead: the first run creates that super admin.
+
+Use Neon's **direct** address, not the `-pooler` one: the API is a long-running process with its own pool of
+`DATABASE_POOL_MAX` connections, so PgBouncer adds nothing (the code only uses transaction-scoped advisory locks, so
+the pooler would also work). Drop `channel_binding=require` from what Neon gives you and write `sslmode=verify-full`:
+`pg` already treats `require` as `verify-full` and warns about it.
+
+On the server, sign-in codes are always emailed (`OTP_PROVIDER=email`; the app refuses the mock code in production),
+so **nobody can sign in until Brevo accepts the server** (see the table in step 1).
 
 ## 5. Deploy, and every update after that
 

@@ -31,6 +31,7 @@ import { SettingsModule } from './modules/settings/settings.module';
 import { SettingsCoreModule } from './modules/settings/society-policy';
 import { StaffModule } from './modules/staff/staff.module';
 import { HealthController } from './modules/health/health.controller';
+import { HelpInfoController } from './modules/health/help-info.controller';
 
 @Module({
   imports: [
@@ -79,7 +80,7 @@ import { HealthController } from './modules/health/health.controller';
     SearchModule,
     HelpdeskModule,
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, HelpInfoController],
   providers: [{ provide: APP_PIPE, useClass: ZodValidationPipe }],
 })
 export class AppModule {}

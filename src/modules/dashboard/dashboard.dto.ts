@@ -104,3 +104,18 @@ export const myCounterSchema = z.object({
   workLimit: workLimitSchema.nullable().describe("Today's work limit; null for the super admin (no limit)"),
 });
 export class DashboardMyCounterDto extends createZodDto(myCounterSchema) {}
+
+/** "Reports at a glance" (upstream frontend Dec 2026): the four report figures under the KPIs. */
+export const reportsGlanceSchema = z.object({
+  dayBook: z.object({
+    date: z.string(),
+    closingCashPaise: z.number().int().describe('Cash in hand from the cash ledger: opening + in − out today'),
+    entries: z.number().int(),
+    status: z.enum(['open', 'counted', 'approved']),
+    differencePaise: z.number().int().nullable().describe('Counted − expected, once counted (0 = matched)'),
+  }),
+  overdue: z.object({ loans: z.number().int(), npaLoans: z.number().int(), overduePaise: z.number().int().describe('Unpaid EMIs past their due date'), npaOutstandingPaise: z.number().int() }),
+  interest: z.object({ since: z.string().describe('1 April of the financial year'), earnedPaise: z.number().int().describe('Interest earned on loans'), paidOnDepositsPaise: z.number().int() }),
+  fdMaturing: z.object({ days: z.number().int(), count: z.number().int(), amountPaise: z.number().int() }),
+});
+export class DashboardReportsGlanceDto extends createZodDto(reportsGlanceSchema) {}

@@ -172,7 +172,7 @@ export class LoansController {
 
   @Get(':loanNo/due')
   @RequirePermissions('loans.view')
-  @ApiOperation({ summary: 'Collect EMI: the next EMI, what is overdue, penal so far, and the most that can be paid' })
+  @ApiOperation({ summary: 'Collect EMI: the next EMI, what is overdue, late fees, and the most that can be paid' })
   @ApiOkResponse({ type: LoanDueDto })
   due(@Param('loanNo') loanNo: string) {
     return this.servicing.due(loanNo);
@@ -180,7 +180,7 @@ export class LoansController {
 
   @Post(':loanNo/emis')
   @RequirePermissions('repayments.create', 'cash.post')
-  @ApiOperation({ summary: 'Collect an EMI (or part): penal, then interest, then principal, oldest first; repaying everything closes the loan' })
+  @ApiOperation({ summary: 'Collect an EMI (or part): late fee, then interest, then principal, oldest first; repaying everything closes the loan' })
   @ApiCreatedResponse({ type: EmiReceiptDto })
   collect(@Param('loanNo') loanNo: string, @Body() body: CollectEmiDto, @CurrentAuth() auth: AuthContext, @Req() req: Request) {
     return this.servicing.collect(loanNo, body, auth, requestMeta(req, auth.sessionId));
@@ -188,7 +188,7 @@ export class LoansController {
 
   @Get(':loanNo/foreclosure')
   @RequirePermissions('loans.view')
-  @ApiOperation({ summary: 'Payoff quote for today: outstanding principal, unpaid and accrued interest, penal, charge' })
+  @ApiOperation({ summary: 'Payoff quote for today: outstanding principal, unpaid and accrued interest, late fees, charge' })
   @ApiOkResponse({ type: ForeclosureQuoteDto })
   foreclosureQuote(@Param('loanNo') loanNo: string) {
     return this.servicing.foreclosureQuote(loanNo);

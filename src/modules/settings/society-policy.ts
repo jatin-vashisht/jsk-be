@@ -82,17 +82,18 @@ export class SocietyPolicy {
     return r ?? { admissionFeePaise: 100_00, shareValuePaise: 100_00, firstCompulsoryDepositPaise: 500_00, passbookFeePaise: 50_00 };
   }
 
-  /** Settings → Fees & charges for loans: processing fee (1%, minimum ₹250) and penal interest (2% a month). */
-  async loanFees(): Promise<{ processingFeeBp: number; processingMinPaise: number; lateEmiPenaltyBpPerMonth: number }> {
+  /** Settings → Fees & charges for loans: processing fee (1%, minimum ₹250) and the one-off late fee (0.25% of the EMI after 15 days). */
+  async loanFees(): Promise<{ processingFeeBp: number; processingMinPaise: number; lateFeeBp: number; lateFeeGraceDays: number }> {
     const [r] = await this.db
       .select({
         processingFeeBp: societySettings.loanProcessingFeeBp,
         processingMinPaise: societySettings.loanProcessingMinPaise,
-        lateEmiPenaltyBpPerMonth: societySettings.lateEmiPenaltyBpPerMonth,
+        lateFeeBp: societySettings.lateFeeBp,
+        lateFeeGraceDays: societySettings.lateFeeGraceDays,
       })
       .from(societySettings)
       .limit(1);
-    return r ?? { processingFeeBp: 100, processingMinPaise: 250_00, lateEmiPenaltyBpPerMonth: 200 };
+    return r ?? { processingFeeBp: 100, processingMinPaise: 250_00, lateFeeBp: 25, lateFeeGraceDays: 15 };
   }
 
   /** Cash payouts above this are refused (Income Tax Act s. 269T); a Daily limit rule. */

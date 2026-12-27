@@ -3,13 +3,14 @@ import type { ReferenceIds } from '../src/db/seed/reference';
 import { accounts } from '../src/modules/accounts/accounts.schema';
 import { journalEntries, journalLines, loanAllocations, transactions } from '../src/modules/cash/cash.schema';
 import { accountLiens, guarantorNotices, loanGuarantors, loanInstallments, loans } from '../src/modules/loans/loans.schema';
+import { loanSchemes } from '../src/modules/settings/settings.schema';
 import { createTestApp, type TestApp } from './helpers/app';
 import { resetDb } from './helpers/db';
 import { factories } from './helpers/factories';
 import { limitsNotEnforced } from './helpers/limits';
 import { createStaff, signIn } from './helpers/staff';
 
-/** Loan servicing (PRD §5.15, §5.18–5.22): EMIs, penal, closure, foreclosure, repayments, guarantors, recovery. */
+/** Loan servicing (PRD §5.15, §5.18–5.22): EMIs, late fees, closure, foreclosure, repayments, guarantors, recovery. */
 describe('Loans: EMIs to closure', () => {
   let t: TestApp;
   let ref: ReferenceIds;
@@ -42,6 +43,9 @@ describe('Loans: EMIs to closure', () => {
   beforeEach(async () => {
     t.clock.set('2026-11-12T11:00:00+05:30');
     ref = await resetDb(t.db);
+    // These flows were worked out at 12 % a year. Servicing uses the rate the loan was issued at, so the
+    // society's 1.5 %-a-month rule (emi.spec.ts, settings tests) doesn't change what is checked here.
+    await t.db.update(loanSchemes).set({ rateBp: 1200 });
     await limitsNotEnforced(t.db);
     await createStaff(t.db, ref, { role: 'BRANCH_MANAGER', username: 'priya.s' });
     cookie = await signIn(t, 'priya.s');
@@ -58,14 +62,14 @@ describe('Loans: EMIs to closure', () => {
   it('an EMI on time: interest first, then principal; the receipt; the schedule and outstanding move', async () => {
     await at('2026-12-05T11:00:00+05:30');
     const due = await call('get', `/loans/${LOAN}/due`).expect(200);
-    expect(due.body).toMatchObject({ nextEmi: { n: 1, dueDate: '2026-12-05', emiPaise: 9_415_00 }, overdueEmis: 0, penalPaise: 0, duePaise: 9_415_00 });
+    expect(due.body).toMatchObject({ nextEmi: { n: 1, dueDate: '2026-12-05', emiPaise: 9_415_00 }, overdueEmis: 0, lateFeePaise: 0, duePaise: 9_415_00 });
     const r = await pay(9_415_00).expect(201);
     expect(r.body).toMatchObject({
       receiptNo: expect.stringMatching(/^RCPT-2026-27-\d{6}$/),
       loanNo: LOAN,
       amountPaise: 9_415_00,
       mode: 'cash',
-      allocation: { principalPaise: 7_415_00, interestPaise: 2_000_00, penalPaise: 0 },
+      allocation: { principalPaise: 7_415_00, interestPaise: 2_000_00, lateFeePaise: 0 },
       instalments: [{ n: 1, paidPaise: 9_415_00, emiPaise: 9_415_00, fullyPaid: true }],
       outstandingAfterPaise: 1_92_585_00,
       closed: false,
@@ -76,7 +80,7 @@ describe('Loans: EMIs to closure', () => {
     const [txn] = await t.db.select().from(transactions).where(eq(transactions.txnNo, r.body.txnNo));
     expect(txn).toMatchObject({ type: 'emi', direction: 'in', loanId: l.id });
     const [alloc] = await t.db.select().from(loanAllocations).where(eq(loanAllocations.txnId, txn.id));
-    expect(alloc).toMatchObject({ installmentN: 1, principalPaise: 7_415_00, interestPaise: 2_000_00, penalPaise: 0 });
+    expect(alloc).toMatchObject({ installmentN: 1, principalPaise: 7_415_00, interestPaise: 2_000_00, lateFeePaise: 0 });
     const [entry] = await t.db.select().from(journalEntries).where(eq(journalEntries.txnId, txn.id));
     const lines = await t.db.select({ gl: journalLines.glCode, debit: journalLines.debitPaise, credit: journalLines.creditPaise }).from(journalLines).where(eq(journalLines.entryId, entry.id));
     expect(lines).toEqual(expect.arrayContaining([{ gl: 'CASH', debit: 9_415_00, credit: 0 }, { gl: 'LOANS', debit: 0, credit: 7_415_00 }, { gl: 'INT_INCOME', debit: 0, credit: 2_000_00 }]));
@@ -86,26 +90,37 @@ describe('Loans: EMIs to closure', () => {
     expect(d.body.schedule[1]).toMatchObject({ n: 2, status: 'next_due' });
   });
 
-  it('late: penal 2% a month by the day comes first; part payments; overdue, then NPA', async () => {
+  it('late: no late fee within 15 days, then 0.25% of the EMI once; part payments; overdue, then NPA', async () => {
     await at('2026-12-06T11:00:00+05:30');
     expect((await call('get', `/loans/${LOAN}`).expect(200)).body.statusLabel).toBe('Overdue 1 day');
-    await at('2026-12-20T11:00:00+05:30'); // EMI 1 is 15 days late
-    const due = (await call('get', `/loans/${LOAN}/due`).expect(200)).body;
-    expect(due).toMatchObject({ overdueEmis: 1, overduePaise: 9_415_00, penalPaise: 94_00, duePaise: 9_509_00 });
+    await at('2026-12-20T11:00:00+05:30'); // EMI 1 is 15 days late: still inside the grace window
+    let due = (await call('get', `/loans/${LOAN}/due`).expect(200)).body;
+    expect(due).toMatchObject({ overdueEmis: 1, overduePaise: 9_415_00, lateFeePaise: 0, duePaise: 9_415_00 });
     expect((await call('get', '/loans?tab=overdue').expect(200)).body.items[0]).toMatchObject({ loanNo: LOAN, statusLabel: 'Overdue 15 days', overduePaise: 9_415_00 });
-    const r = await pay(5_000_00, { mode: 'upi', reference: 'UPI-551100' }).expect(201);
-    expect(r.body.allocation).toEqual({ penalPaise: 94_00, interestPaise: 2_000_00, principalPaise: 2_906_00 });
-    expect(r.body.instalments).toEqual([{ n: 1, paidPaise: 4_906_00, emiPaise: 9_415_00, fullyPaid: false }]);
-    const [i1] = await t.db.select().from(loanInstallments).where(and(eq(loanInstallments.loanId, (await loanRow()).id), eq(loanInstallments.n, 1)));
-    expect(i1).toMatchObject({ paidPaise: 4_906_00, paidOn: null });
 
-    await at('2027-01-10T11:00:00+05:30'); // EMI 1 now 36 days late
+    await at('2026-12-21T11:00:00+05:30'); // 16 days late: 0.25% of ₹9,415 = ₹24, charged once
+    due = (await call('get', `/loans/${LOAN}/due`).expect(200)).body;
+    expect(due).toMatchObject({ lateFeePaise: 24_00, duePaise: 9_439_00 });
+    expect((await call('get', '/repayments?tab=overdue').expect(200)).body.items[0]).toMatchObject({ loanNo: LOAN, emiNo: 1, amountPaise: 9_415_00, lateFeePaise: 24_00, daysOverdue: 16 });
+    const r = await pay(5_000_00, { mode: 'upi', reference: 'UPI-551100' }).expect(201);
+    expect(r.body.allocation).toEqual({ lateFeePaise: 24_00, interestPaise: 2_000_00, principalPaise: 2_976_00 });
+    expect(r.body.instalments).toEqual([{ n: 1, paidPaise: 4_976_00, emiPaise: 9_415_00, fullyPaid: false }]);
+    const [i1] = await t.db.select().from(loanInstallments).where(and(eq(loanInstallments.loanId, (await loanRow()).id), eq(loanInstallments.n, 1)));
+    expect(i1).toMatchObject({ paidPaise: 4_976_00, paidOn: null });
+    const [txn] = await t.db.select().from(transactions).where(eq(transactions.txnNo, r.body.txnNo));
+    const [entry] = await t.db.select().from(journalEntries).where(eq(journalEntries.txnId, txn.id));
+    const lines = await t.db.select({ gl: journalLines.glCode, debit: journalLines.debitPaise, credit: journalLines.creditPaise }).from(journalLines).where(eq(journalLines.entryId, entry.id));
+    expect(lines).toEqual(expect.arrayContaining([{ gl: 'LATE_FEE_INCOME', debit: 0, credit: 24_00 }]));
+
+    await at('2027-01-10T11:00:00+05:30'); // EMI 1 now 36 days late (its late fee is paid); EMI 2 is 5 days late
+    due = (await call('get', `/loans/${LOAN}/due`).expect(200)).body;
+    expect(due).toMatchObject({ overdueEmis: 2, lateFeePaise: 0 });
     const item = (await call('get', '/loans?tab=overdue').expect(200)).body.items[0];
     expect(item).toMatchObject({ statusLabel: 'NPA · 36 days', health: { status: 'npa', daysOverdue: 36 } });
     const stats = (await call('get', '/loans/stats').expect(200)).body;
     expect(stats.overdue).toMatchObject({ count: 1, npa: 1 });
     expect(stats.health).toMatchObject({ npa: 1, regular: 0 });
-    expect(stats.healthPaise).toEqual({ regular: 0, dueSoon: 0, overdue: 0, npa: 1_97_094_00 });
+    expect(stats.healthPaise).toEqual({ regular: 0, dueSoon: 0, overdue: 0, npa: 1_97_024_00 });
     expect(stats.tabs).toMatchObject({ active: 1, overdue: 1, all: 1 });
   });
 
@@ -145,10 +160,10 @@ describe('Loans: EMIs to closure', () => {
     await pay(9_415_00).expect(201);
     await at('2026-12-20T11:00:00+05:30');
     const q = await call('get', `/loans/${LOAN}/foreclosure`).expect(200);
-    // ₹1,92,585 outstanding · 15 days of interest at 1% a month = ₹963 · no penal · no charge.
-    expect(q.body).toEqual({ loanNo: LOAN, principalOutstandingPaise: 1_92_585_00, unpaidInterestPaise: 0, interestAccruedPaise: 963_00, interestDays: 15, penalPaise: 0, chargePaise: 0, payoffPaise: 1_93_548_00 });
+    // ₹1,92,585 outstanding · 15 days of interest at 1% a month = ₹963 · no late fee · no charge.
+    expect(q.body).toEqual({ loanNo: LOAN, principalOutstandingPaise: 1_92_585_00, unpaidInterestPaise: 0, interestAccruedPaise: 963_00, interestDays: 15, lateFeePaise: 0, chargePaise: 0, payoffPaise: 1_93_548_00 });
     const r = await call('post', `/loans/${LOAN}/foreclose`, { mode: 'neft', reference: 'NEFT-7788' }).expect(201);
-    expect(r.body).toMatchObject({ amountPaise: 1_93_548_00, closed: true, allocation: { principalPaise: 1_92_585_00, interestPaise: 963_00, penalPaise: 0 } });
+    expect(r.body).toMatchObject({ amountPaise: 1_93_548_00, closed: true, allocation: { principalPaise: 1_92_585_00, interestPaise: 963_00, lateFeePaise: 0 } });
     expect(await loanRow()).toMatchObject({ status: 'foreclosed', closedOn: '2026-12-20', principalOutstandingPaise: 0 });
     expect(await blocked('SB-1003')).toBe(0);
     expect((await call('get', `/loans/${LOAN}`).expect(200)).body.statusLabel).toBe('Foreclosed');
@@ -195,8 +210,8 @@ describe('Loans: EMIs to closure', () => {
     await pay(9_415_00).expect(201);
     const { body } = await call('get', `/loans/${LOAN}/transactions`).expect(200);
     expect(body.items.map((x: { label: string }) => x.label)).toEqual(['EMI 1', 'Loan issued']);
-    expect(body.items[0]).toMatchObject({ amountPaise: 9_415_00, principalPaise: 7_415_00, interestPaise: 2_000_00, penalPaise: 0, balanceAfterPaise: 1_92_585_00 });
-    expect(body.totals).toEqual({ receivedPaise: 9_415_00, principalPaise: 7_415_00, interestPaise: 2_000_00, penalPaise: 0 });
+    expect(body.items[0]).toMatchObject({ amountPaise: 9_415_00, principalPaise: 7_415_00, interestPaise: 2_000_00, lateFeePaise: 0, balanceAfterPaise: 1_92_585_00 });
+    expect(body.totals).toEqual({ receivedPaise: 9_415_00, principalPaise: 7_415_00, interestPaise: 2_000_00, lateFeePaise: 0 });
     const csv = await call('get', `/loans/${LOAN}/statement.csv`).expect(200);
     expect(csv.headers['content-disposition']).toBe(`attachment; filename="statement-${LOAN}-2026-12-05.csv"`);
     expect(csv.text.trim().split('\n')).toHaveLength(3);
@@ -216,14 +231,14 @@ describe('Loans: EMIs to closure', () => {
     expect((await call('get', `/loans/${LOAN}/due`, undefined, admin).expect(200)).body.duePaise).toBe(9_415_00);
   });
 
-  it('foreclosing a loan that is behind: the unpaid EMI with its interest and penal, plus interest to date', async () => {
-    await at('2026-12-20T11:00:00+05:30'); // EMI 1 unpaid, 15 days late
+  it('foreclosing a loan that is behind: the unpaid EMI with its interest and late fee, plus interest to date', async () => {
+    await at('2026-12-21T11:00:00+05:30'); // EMI 1 unpaid, 16 days late
     const q = (await call('get', `/loans/${LOAN}/foreclosure`).expect(200)).body;
-    // ₹2,00,000 · EMI 1's interest ₹2,000 · 15 days at 1% a month on ₹2,00,000 = ₹1,000 · penal ₹94.
-    expect(q).toMatchObject({ principalOutstandingPaise: 2_00_000_00, unpaidInterestPaise: 2_000_00, interestAccruedPaise: 1_000_00, interestDays: 15, penalPaise: 94_00, payoffPaise: 2_03_094_00 });
+    // ₹2,00,000 · EMI 1's interest ₹2,000 · 16 days at 1% a month on ₹2,00,000 = ₹1,067 · late fee ₹24 (0.25% of ₹9,415).
+    expect(q).toMatchObject({ principalOutstandingPaise: 2_00_000_00, unpaidInterestPaise: 2_000_00, interestAccruedPaise: 1_067_00, interestDays: 16, lateFeePaise: 24_00, payoffPaise: 2_03_091_00 });
     expect((await call('post', `/loans/${LOAN}/foreclose`, { mode: 'cheque' }).expect(400)).body.fieldErrors).toEqual({ reference: 'Enter the cheque number' });
     const r = await call('post', `/loans/${LOAN}/foreclose`, { mode: 'transfer', sourceAccountNo: 'SB-1001' }).expect(201);
-    expect(r.body).toMatchObject({ amountPaise: 2_03_094_00, closed: true, allocation: { principalPaise: 2_00_000_00, interestPaise: 3_000_00, penalPaise: 94_00 }, sourceAccount: { accountNo: 'SB-1001' } });
+    expect(r.body).toMatchObject({ amountPaise: 2_03_091_00, closed: true, allocation: { principalPaise: 2_00_000_00, interestPaise: 3_067_00, lateFeePaise: 24_00 }, sourceAccount: { accountNo: 'SB-1001' } });
     expect((await call('get', `/loans/${LOAN}/transactions`).expect(200)).body.items[0]).toMatchObject({ label: 'Foreclosure', balanceAfterPaise: 0 });
     expect((await call('get', '/recovery').expect(200)).body.items).toEqual([]);
   });

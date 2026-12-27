@@ -114,7 +114,7 @@ describe('Reports and exports', () => {
     expect(lines(await csvOf('neha.g', (await run('neha.g', 'disbursement', { from: '2026-09-01', to: '2026-09-30' }).expect(201)).body.url))).toHaveLength(1);
 
     const ledger = lines(await csvOf('neha.g', (await run('neha.g', 'loan-ledger', { loanNo: loan.loanNo }).expect(201)).body.url));
-    expect(ledger[0]).toBe('Date,Txn ID,Receipt,Entry,Mode,Amount (₹),Principal (₹),Interest (₹),Penal (₹),Balance after (₹),Status');
+    expect(ledger[0]).toBe('Date,Txn ID,Receipt,Entry,Mode,Amount (₹),Principal (₹),Interest (₹),Late fee (₹),Balance after (₹),Status');
     expect((await run('neha.g', 'loan-ledger', { loanNo: loan.loanNo }).expect(201)).body.fileName).toBe(`loan-ledger-${loan.loanNo}.csv`);
 
     const fd = await f.account(memberId, { product: 'FD', balance: 50_000, no: 'FD-0412-01' });

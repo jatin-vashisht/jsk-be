@@ -5,6 +5,9 @@ screens are connected in `jsk-fe`, as **uncommitted** changes as you asked.
 
 This page lists what only you (or the society) can do or decide. Each item links to where the details live.
 
+> **Deploying?** [`GO-LIVE.md`](GO-LIVE.md) (27 Dec) has the go-live checklist for AWS, with the database and
+> messaging recommendations still waiting for your answer.
+
 ---
 
 ## A. Accounts and keys to get (then put them in `jsk-be/.env` on the server)

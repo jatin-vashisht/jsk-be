@@ -360,7 +360,7 @@ export async function seedDemo(db: Db, ref: ReferenceIds, staffIds: Record<strin
       amountPaise: t.amountPaise,
       account: t.accountId ? { id: t.accountId, product: product! } : null,
       loanId: t.loanId,
-      allocation: alloc ? { principalPaise: alloc.principalPaise!, interestPaise: alloc.interestPaise!, penalPaise: alloc.penalPaise ?? 0 } : null,
+      allocation: alloc ? { principalPaise: alloc.principalPaise!, interestPaise: alloc.interestPaise!, lateFeePaise: alloc.lateFeePaise ?? 0 } : null,
     });
     const entryId = uuidv7();
     entryRows.push({ id: entryId, txnId: t.id!, businessDate: t.businessDate, narration: `${txnLabel({ type: t.type, product })} · ${t.mode}`, postedAt: t.postedAt });

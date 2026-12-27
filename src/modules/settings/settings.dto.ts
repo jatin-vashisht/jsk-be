@@ -63,7 +63,8 @@ const feesSection = z.object({
   passbookFeePaise: money(0, 10_000_00),
   loanProcessingFeeBp: z.number({ error: 'Enter a percentage' }).int().min(0, "Can't be negative").max(1000, 'Up to 10%').describe('basis points (100 = 1%)'),
   loanProcessingMinPaise: money(0, 10_000_00),
-  lateEmiPenaltyBpPerMonth: z.number({ error: 'Enter a percentage' }).int().min(0, "Can't be negative").max(500, 'Up to 5% a month').describe('basis points a month on the overdue instalment'),
+  lateFeeBp: z.number({ error: 'Enter a percentage' }).int().min(0, "Can't be negative").max(500, 'Up to 5% of the EMI').describe('basis points of the whole EMI (25 = 0.25%), charged once on an EMI paid after the grace window'),
+  lateFeeGraceDays: z.number({ error: 'Enter the number of days' }).int('Whole days only').min(0, "Can't be negative").max(60, 'Up to 60 days').describe('an EMI paid within this many days of its due date has no late fee'),
 });
 
 const memberNotificationsSection = z.object({
@@ -126,7 +127,8 @@ export class SocietySettingsDto extends createZodDto(
       passbookFeePaise: z.number().int(),
       loanProcessingFeeBp: z.number().int(),
       loanProcessingMinPaise: z.number().int(),
-      lateEmiPenaltyBpPerMonth: z.number().int(),
+      lateFeeBp: z.number().int(),
+      lateFeeGraceDays: z.number().int(),
     }),
     memberNotifications: z.object({
       smsAfterTransaction: z.boolean(),

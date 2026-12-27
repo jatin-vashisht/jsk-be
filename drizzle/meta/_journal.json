@@ -99,6 +99,27 @@
       "when": 1798044245568,
       "tag": "0013_helpdesk",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798370169137,
+      "tag": "0014_late_fee",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798370227219,
+      "tag": "0015_drop_penal",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798372293746,
+      "tag": "0016_loan_changes",
+      "breakpoints": true
     }
   ]
 }

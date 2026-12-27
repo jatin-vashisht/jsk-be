@@ -12,7 +12,7 @@ import { staff } from '../staff/staff.schema';
  * a reversal is a new row pointing at the original. Written only by the PostingService
  * (Cash module); the ledger (journal lines) arrives with that module.
  */
-export const TXN_TYPES = ['deposit', 'withdrawal', 'emi', 'disbursal', 'share', 'fee', 'interest', 'transfer', 'closure_payout', 'reversal'] as const;
+export const TXN_TYPES = ['deposit', 'withdrawal', 'emi', 'part_payment', 'disbursal', 'share', 'fee', 'interest', 'transfer', 'closure_payout', 'reversal'] as const;
 export type TxnType = (typeof TXN_TYPES)[number];
 export const TXN_MODES = ['cash', 'upi', 'cheque', 'neft', 'transfer', 'auto_debit', 'system'] as const;
 export type TxnMode = (typeof TXN_MODES)[number];
@@ -67,7 +67,7 @@ export const transactions = pgTable(
   ],
 );
 
-/** How an EMI receipt was split across instalments (penal → interest → principal, ⚖ confirm order). */
+/** How an EMI receipt was split across instalments (late fee → interest → principal). */
 export const loanAllocations = pgTable(
   'loan_allocations',
   {
@@ -81,7 +81,7 @@ export const loanAllocations = pgTable(
     installmentN: integer().notNull(),
     principalPaise: paise().notNull().default(0),
     interestPaise: paise().notNull().default(0),
-    penalPaise: paise().notNull().default(0),
+    lateFeePaise: paise().notNull().default(0),
   },
   (t) => [index('loan_allocations_loan_idx').on(t.loanId), index('loan_allocations_txn_idx').on(t.txnId)],
 );

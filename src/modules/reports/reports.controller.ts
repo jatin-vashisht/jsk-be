@@ -4,7 +4,7 @@ import type { Request } from 'express';
 import type { AuthContext } from '../../common/auth/auth-context';
 import { CurrentAuth, RequirePermissions } from '../../common/auth/decorators';
 import { requestMeta } from '../../common/request-meta';
-import { CatalogueDto, CodeParamDto, HistoryDto, HistoryQueryDto, RunDto, RunReportDto } from './reports.dto';
+import { CatalogueDto, CodeParamDto, HistoryDto, HistoryQueryDto, LoanLedgerDto, LoanLedgerQueryDto, RunDto, RunReportDto } from './reports.dto';
 import { ReportsService } from './reports.service';
 
 /**
@@ -24,6 +24,14 @@ export class ReportsController {
   @ApiOkResponse({ type: CatalogueDto })
   catalogue() {
     return this.reports.catalogue();
+  }
+
+  @Get('loan-ledger')
+  @RequirePermissions('reports.view')
+  @ApiOperation({ summary: 'Loan ledger page: every issued loan with principal, part-payments, interest and late fees received, top-ups and the outstanding' })
+  @ApiOkResponse({ type: LoanLedgerDto })
+  loanLedger(@Query() q: LoanLedgerQueryDto) {
+    return this.reports.loanLedgerRows(q.scheme);
   }
 
   @Get('runs')

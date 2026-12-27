@@ -1,4 +1,4 @@
-import { allocatePayment, blockPerGuarantor, emiLabel, eligibleUpTo, firstDueDate, loanHealth, nextLoanNo, penalFor, processingFee } from './loans-rules';
+import { allocatePayment, blockPerGuarantor, emiLabel, eligibleUpTo, firstDueDate, lateFeeFor, loanHealth, nextLoanNo, processingFee } from './loans-rules';
 
 describe('loan rules', () => {
   it('labels the instalments a payment covered, with consecutive ones as ranges', () => {
@@ -36,10 +36,14 @@ describe('loan rules', () => {
     expect(loanHealth(null, null, '2026-11-12')).toEqual({ status: 'regular', daysOverdue: 0 });
   });
 
-  it('penal interest: 2% a month on what is overdue, by the day, whole rupees', () => {
-    expect(penalFor(9_415_00, 30, 200)).toBe(188_00);
-    expect(penalFor(9_415_00, 15, 200)).toBe(94_00);
-    expect(penalFor(9_415_00, 0, 200)).toBe(0);
+  it('late fee: nothing up to 15 days late; from the 16th day 0.25% of the whole EMI, once, whole rupees', () => {
+    const policy = { lateFeeBp: 25, lateFeeGraceDays: 15 };
+    expect(lateFeeFor(5_423_00, 0, policy)).toBe(0);
+    expect(lateFeeFor(5_423_00, 8, policy)).toBe(0);
+    expect(lateFeeFor(5_423_00, 15, policy)).toBe(0);
+    expect(lateFeeFor(5_423_00, 16, policy)).toBe(14_00);
+    expect(lateFeeFor(5_423_00, 90, policy)).toBe(14_00); // the same fee however late
+    expect(lateFeeFor(9_985_00, 20, policy)).toBe(25_00);
   });
 
   it('loan numbers run on per year', () => {
@@ -53,18 +57,28 @@ describe('loan rules', () => {
       { n: 2, dueDate: '2026-11-05', emiPaise: 10_000_00, principalPaise: 8_100_00, interestPaise: 1_900_00, paidPaise: 500_00 },
       { n: 3, dueDate: '2026-12-05', emiPaise: 10_000_00, principalPaise: 8_200_00, interestPaise: 1_800_00, paidPaise: 0 },
     ];
-    it('oldest first; within an instalment penal, then interest, then principal', () => {
-      // EMI 2 is 30 days late on 5 Dec with ₹9,500 unpaid → penal ₹190; ₹500 already paid went to interest.
-      const a = allocatePayment(12_000_00, rows, '2026-12-05', 200);
+    const policy = { lateFeeBp: 25, lateFeeGraceDays: 15 };
+    it('oldest first; within an instalment the late fee, then interest, then principal', () => {
+      // EMI 2 is 30 days late on 5 Dec → late fee 0.25% of ₹10,000 = ₹25; the ₹500 already paid went to interest.
+      const a = allocatePayment(12_000_00, rows, '2026-12-05', policy);
       expect(a.allocations).toEqual([
-        { n: 2, penalPaise: 190_00, interestPaise: 1_400_00, principalPaise: 8_100_00, emiPaidPaise: 9_500_00 },
-        { n: 3, penalPaise: 0, interestPaise: 1_800_00, principalPaise: 510_00, emiPaidPaise: 2_310_00 },
+        { n: 2, lateFeePaise: 25_00, interestPaise: 1_400_00, principalPaise: 8_100_00, emiPaidPaise: 9_500_00 },
+        { n: 3, lateFeePaise: 0, interestPaise: 1_800_00, principalPaise: 675_00, emiPaidPaise: 2_475_00 },
       ]);
-      expect(a.totals).toEqual({ penalPaise: 190_00, interestPaise: 3_200_00, principalPaise: 8_610_00 });
-      expect(a.maxPaise).toBe(19_690_00); // everything still owed: 9,500 + 190 penal + 10,000
+      expect(a.totals).toEqual({ lateFeePaise: 25_00, interestPaise: 3_200_00, principalPaise: 8_775_00 });
+      expect(a.maxPaise).toBe(19_525_00); // everything still owed: 9,500 + ₹25 late fee + 10,000
+    });
+    it('within the 15-day grace window there is no late fee', () => {
+      const a = allocatePayment(9_500_00, rows, '2026-11-20', policy);
+      expect(a.totals.lateFeePaise).toBe(0);
+    });
+    it('the late fee is charged once: what an earlier payment already paid towards it is not charged again', () => {
+      const paidFee = rows.map((r) => (r.n === 2 ? { ...r, lateFeePaidPaise: 25_00 } : r));
+      const a = allocatePayment(9_500_00, paidFee, '2026-12-05', policy);
+      expect(a.allocations[0]).toEqual({ n: 2, lateFeePaise: 0, interestPaise: 1_400_00, principalPaise: 8_100_00, emiPaidPaise: 9_500_00 });
     });
     it('a payment above everything owed is not allocated', () => {
-      expect(allocatePayment(25_000_00, rows, '2026-12-05', 200).leftoverPaise).toBe(5_310_00);
+      expect(allocatePayment(25_000_00, rows, '2026-12-05', policy).leftoverPaise).toBe(5_475_00);
     });
   });
 });

@@ -316,3 +316,38 @@ reads cleanly.
 
 **Not decided here.** A licence. Without one, the public code may be read but not reused. That is for the
 owner or the society to choose.
+
+## DEC-17 · Test deployment: EC2 for the API, Neon for the database, Brevo for email, Vercel for the frontend (27 Dec 2026)
+
+**What.** The owner's plan for the first live deployment, which the owner will test end to end:
+- **Backend:** the API and the background worker on a **new EC2** that the owner provides. Not the shared
+  existing shared server, which has 1 GB of memory and already runs another live site.
+- **Database:** **Neon** (managed Postgres 16), not RDS and not a database on the EC2. Neon has no Mumbai
+  region, so the project goes in **AWS Singapore**, and the EC2 is recommended there too.
+- **Email and sign-in codes:** **Brevo**, through Brevo's web API with an API key (the owner's existing account and its
+  verified sender that the owner's other project already uses). Not SES. Every sign-in and
+  approval code goes by email. Member SMS waits (DLT registration needed).
+- **Frontend:** **Vercel**. The browser only talks to the Vercel address; Next.js forwards `/api/v1/*` to the
+  API, so the session cookie stays first-party and no CORS set-up is needed.
+- **API address:** a free `sslip.io` host name with a Let's Encrypt certificate until the society has a
+  domain. The Vercel-to-API traffic carries passwords and session cookies, so it must be HTTPS.
+- **Data:** this test deployment starts with the **demo data** (members, accounts, loans, test staff),
+  with sign-in codes going to the owner's email. A real go-live starts from a clean database.
+- **Order:** the 12 new upstream frontend commits (account numbers, 1.5 % a month loans with a late fee,
+  part-payment and top-up, no share capital, the new registration form, the foldable menu) are merged,
+  and the backend is changed to match, **before** deploying.
+
+**Why.**
+- *Owner's call on Neon over RDS* (the earlier recommendation, `GO-LIVE.md` §1): no AWS console work for
+  the database, and a free plan for testing. The trade-offs, accepted: database calls cross to Singapore
+  unless the EC2 is there too, and the stored Aadhaar/PAN/bank numbers sit outside India.
+- *Brevo over SES:* the account, the verified sender and the API key already exist and work for the
+  owner's other product; SES would need its own domain verification and a sandbox exit.
+- *New EC2:* the shared server has about 100 MB of free memory, too little for this API, its worker and Redis
+  next to the site it already runs.
+- *Merge first:* testing a frontend whose loan and member rules the society has already replaced would
+  waste the owner's testing time.
+
+**What the code needs for it** (tracked in `TRACKER.md`): a Brevo API mail driver; SSL and resilient
+connections for Neon (SKIP-INFRA-5); a production first-run command (with an opt-in demo-data mode for this
+test); request rate limits on sign-in; production process set-up on the EC2.

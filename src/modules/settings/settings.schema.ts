@@ -52,7 +52,8 @@ export const societySettings = pgTable(
     passbookFeePaise: paise().notNull().default(50_00),
     loanProcessingFeeBp: integer().notNull().default(100), // 1 %
     loanProcessingMinPaise: paise().notNull().default(250_00),
-    lateEmiPenaltyBpPerMonth: integer().notNull().default(200), // 2 % a month on the overdue instalment
+    lateFeeBp: integer().notNull().default(25), // 0.25 % of the whole EMI, charged once
+    lateFeeGraceDays: integer().notNull().default(15), // no late fee up to this many days after the due date
     // Notifications to members and staff
     smsAfterTransaction: boolean().notNull().default(false),
     emiReminder: boolean().notNull().default(false),

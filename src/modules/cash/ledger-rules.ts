@@ -17,7 +17,7 @@ export const GL_HEADS = [
   { code: 'FD', name: 'Fixed deposits', type: 'liability' },
   { code: 'SHARE', name: 'Share capital', type: 'equity' },
   { code: 'INT_INCOME', name: 'Interest on loans', type: 'income' },
-  { code: 'PENAL_INCOME', name: 'Penal interest', type: 'income' },
+  { code: 'LATE_FEE_INCOME', name: 'Late fees', type: 'income' },
   { code: 'FEE_INCOME', name: 'Fees and charges', type: 'income' },
   { code: 'INT_EXPENSE', name: 'Interest on deposits', type: 'expense' },
 ] as const;
@@ -36,7 +36,7 @@ export type LegInput = {
   /** Internal transfers and auto-debits: the savings account the money comes from (or goes to). */
   sourceAccountId?: string | null;
   /** EMI split. Without one the whole EMI reduces principal. */
-  allocation?: { principalPaise: number; interestPaise: number; penalPaise?: number } | null;
+  allocation?: { principalPaise: number; interestPaise: number; lateFeePaise?: number } | null;
 };
 
 /** Where the money physically is: cash drawer, the society's bank, or another member account. */
@@ -74,13 +74,13 @@ export function journalLegs(i: LegInput): Leg[] {
       return [dr({ gl: 'LOANS', loanId: i.loanId }, amount), cr(moneySide(i), amount)];
     case 'emi': {
       if (!i.loanId) throw new Error('emi needs a loan');
-      const a = i.allocation ?? { principalPaise: amount, interestPaise: 0, penalPaise: 0 };
-      const penal = a.penalPaise ?? 0;
-      if (a.principalPaise + a.interestPaise + penal !== amount) throw new Error('EMI allocation must add up to the amount');
+      const a = i.allocation ?? { principalPaise: amount, interestPaise: 0, lateFeePaise: 0 };
+      const lateFee = a.lateFeePaise ?? 0;
+      if (a.principalPaise + a.interestPaise + lateFee !== amount) throw new Error('EMI allocation must add up to the amount');
       const legs = [dr(moneySide(i), amount)];
       if (a.principalPaise > 0) legs.push(cr({ gl: 'LOANS', loanId: i.loanId }, a.principalPaise));
       if (a.interestPaise > 0) legs.push(cr({ gl: 'INT_INCOME' }, a.interestPaise));
-      if (penal > 0) legs.push(cr({ gl: 'PENAL_INCOME' }, penal));
+      if (lateFee > 0) legs.push(cr({ gl: 'LATE_FEE_INCOME' }, lateFee));
       return legs;
     }
     default:

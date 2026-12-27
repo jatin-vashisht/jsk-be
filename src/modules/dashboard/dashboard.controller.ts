@@ -8,6 +8,7 @@ import {
   DashboardMyCounterDto,
   DashboardPortfolioDto,
   DashboardRecentTransactionsDto,
+  DashboardReportsGlanceDto,
   DashboardSummaryDto,
   EmisDueQueryDto,
   FlowsQueryDto,
@@ -27,6 +28,14 @@ export class DashboardController {
   @ApiOkResponse({ type: DashboardSummaryDto })
   summary() {
     return this.dashboard.summary();
+  }
+
+  @Get('reports-glance')
+  @RequirePermissions('dashboard.society')
+  @ApiOperation({ summary: 'Reports at a glance: today’s day book (closing cash, entries), overdue & NPA, interest this financial year, FDs maturing in 30 days' })
+  @ApiOkResponse({ type: DashboardReportsGlanceDto })
+  reportsGlance() {
+    return this.dashboard.reportsGlance();
   }
 
   @Get('flows')

@@ -32,7 +32,8 @@ describe('Society settings', () => {
     passbookFeePaise: 50_00,
     loanProcessingFeeBp: 100,
     loanProcessingMinPaise: 250_00,
-    lateEmiPenaltyBpPerMonth: 200,
+    lateFeeBp: 25,
+    lateFeeGraceDays: 15,
   });
   const patch = (body: unknown, cookie = adminCookie) => t.request().patch(URL).set('Cookie', cookie).send(body as object);
   const lastAudit = async (action: string) => (await t.db.select().from(auditLog).where(eq(auditLog.action, action)).orderBy(desc(auditLog.at)).limit(1))[0];
@@ -58,12 +59,12 @@ describe('Society settings', () => {
         address: null,
       });
       expect(body.loanSchemes).toEqual([
-        { code: 'PERSONAL', name: 'Personal', rateBp: 1200, maxAmountPaise: 300_000_00 },
-        { code: 'BUSINESS', name: 'Business', rateBp: 1150, maxAmountPaise: 500_000_00 },
-        { code: 'EDUCATION', name: 'Education', rateBp: 1200, maxAmountPaise: 400_000_00 },
-        { code: 'HOUSING', name: 'Housing', rateBp: 950, maxAmountPaise: 1_000_000_00 },
-        { code: 'VEHICLE', name: 'Vehicle', rateBp: 1200, maxAmountPaise: 300_000_00 },
-        { code: 'EMERGENCY', name: 'Emergency', rateBp: 1200, maxAmountPaise: 100_000_00 },
+        { code: 'PERSONAL', name: 'Personal', rateBp: 1800, maxAmountPaise: 300_000_00 },
+        { code: 'BUSINESS', name: 'Business', rateBp: 1800, maxAmountPaise: 500_000_00 },
+        { code: 'EDUCATION', name: 'Education', rateBp: 1800, maxAmountPaise: 400_000_00 },
+        { code: 'HOUSING', name: 'Housing', rateBp: 1800, maxAmountPaise: 1_000_000_00 },
+        { code: 'VEHICLE', name: 'Vehicle', rateBp: 1800, maxAmountPaise: 300_000_00 },
+        { code: 'EMERGENCY', name: 'Emergency', rateBp: 1800, maxAmountPaise: 100_000_00 },
       ]);
       expect(body.depositSchemes).toEqual([
         { code: 'SAVINGS', name: 'Savings', product: 'SB', rateBp: 400 },
@@ -160,7 +161,7 @@ describe('Society settings', () => {
       const [l] = await t.db.select({ rateBp: loans.rateBp }).from(loans).where(eq(loans.id, loan.id));
       expect(l.rateBp).toBe(1150);
       const a = await lastAudit('settings.society.updated');
-      expect(a.before).toEqual({ loanSchemes: { BUSINESS: { rateBp: 1150, maxAmountPaise: 500_000_00 }, HOUSING: { rateBp: 950 } } });
+      expect(a.before).toEqual({ loanSchemes: { BUSINESS: { rateBp: 1800, maxAmountPaise: 500_000_00 }, HOUSING: { rateBp: 1800 } } });
       expect(a.after).toEqual({ loanSchemes: { BUSINESS: { rateBp: 1100, maxAmountPaise: 600_000_00 }, HOUSING: { rateBp: 925 } } });
     });
 
@@ -200,7 +201,7 @@ describe('Society settings', () => {
       const [row] = await t.db.select().from(societySettings);
       expect(row.registrationNo).toBeNull();
       const [p] = await t.db.select().from(loanSchemes).where(eq(loanSchemes.code, 'PERSONAL'));
-      expect(p.rateBp).toBe(1200);
+      expect(p.rateBp).toBe(1800);
     });
   });
 
@@ -233,16 +234,17 @@ describe('Society settings', () => {
 
   describe('PATCH: fees, member notifications, security, target', () => {
     it('saves fees and checks their ranges', async () => {
-      const { body } = await patch({ fees: { ...fees(), admissionFeePaise: 150_00, loanProcessingFeeBp: 150, lateEmiPenaltyBpPerMonth: 250 } }).expect(200);
-      expect(body.fees).toMatchObject({ admissionFeePaise: 150_00, loanProcessingFeeBp: 150, lateEmiPenaltyBpPerMonth: 250 });
+      const { body } = await patch({ fees: { ...fees(), admissionFeePaise: 150_00, loanProcessingFeeBp: 150, lateFeeBp: 50, lateFeeGraceDays: 10 } }).expect(200);
+      expect(body.fees).toMatchObject({ admissionFeePaise: 150_00, loanProcessingFeeBp: 150, lateFeeBp: 50, lateFeeGraceDays: 10 });
 
-      const bad = await patch({ fees: { ...fees(), shareValuePaise: 0, passbookFeePaise: 50_50, loanProcessingFeeBp: 1100, lateEmiPenaltyBpPerMonth: 600, admissionFeePaise: -100 } }).expect(400);
+      const bad = await patch({ fees: { ...fees(), shareValuePaise: 0, passbookFeePaise: 50_50, loanProcessingFeeBp: 1100, lateFeeBp: 600, lateFeeGraceDays: 61, admissionFeePaise: -100 } }).expect(400);
       expect(bad.body.fieldErrors).toEqual({
         'fees.admissionFeePaise': "Can't be negative",
         'fees.shareValuePaise': 'A share must be worth at least ₹1',
         'fees.passbookFeePaise': 'Whole rupees only',
         'fees.loanProcessingFeeBp': 'Up to 10%',
-        'fees.lateEmiPenaltyBpPerMonth': 'Up to 5% a month',
+        'fees.lateFeeBp': 'Up to 5% of the EMI',
+        'fees.lateFeeGraceDays': 'Up to 60 days',
       });
     });
 

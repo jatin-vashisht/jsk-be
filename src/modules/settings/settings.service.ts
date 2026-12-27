@@ -77,7 +77,8 @@ export class SettingsService {
         passbookFeePaise: row.passbookFeePaise,
         loanProcessingFeeBp: row.loanProcessingFeeBp,
         loanProcessingMinPaise: row.loanProcessingMinPaise,
-        lateEmiPenaltyBpPerMonth: row.lateEmiPenaltyBpPerMonth,
+        lateFeeBp: row.lateFeeBp,
+        lateFeeGraceDays: row.lateFeeGraceDays,
       },
       memberNotifications: {
         smsAfterTransaction: row.smsAfterTransaction,

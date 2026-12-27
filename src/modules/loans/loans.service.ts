@@ -175,7 +175,7 @@ export class LoansService implements OnModuleInit {
       guarantorBlockPct: GUARANTOR_BLOCK_BP / 100,
       maxGuarantees: MAX_GUARANTEES,
       minAmountPaise: MIN_LOAN_PAISE,
-      penalBpPerMonth: fees.lateEmiPenaltyBpPerMonth,
+      lateFee: { bp: fees.lateFeeBp, graceDays: fees.lateFeeGraceDays },
     };
   }
 

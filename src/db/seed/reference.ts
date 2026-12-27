@@ -19,13 +19,16 @@ export const BRANCHES = [
   { code: 'FS', name: 'Field · South zone', kind: 'field_zone' },
 ] as const;
 
+/** Society rule (Dec 2026): every loan scheme is 1.5 % a month on the reducing balance = 1800 bp a year. */
+export const LOAN_RATE_BP = 1800;
+
 export const LOAN_SCHEMES = [
-  { code: 'PERSONAL', name: 'Personal', rateBp: 1200, maxAmountPaise: 300_000_00, tenuresMonths: [12, 18, 24, 36], guarantorsRequired: 2 },
-  { code: 'BUSINESS', name: 'Business', rateBp: 1150, maxAmountPaise: 500_000_00, tenuresMonths: [12, 24, 36, 48], guarantorsRequired: 2 },
-  { code: 'EDUCATION', name: 'Education', rateBp: 1200, maxAmountPaise: 400_000_00, tenuresMonths: [12, 24, 36, 48], guarantorsRequired: 1 },
-  { code: 'HOUSING', name: 'Housing', rateBp: 950, maxAmountPaise: 1_000_000_00, tenuresMonths: [36, 48, 60], guarantorsRequired: 2 },
-  { code: 'VEHICLE', name: 'Vehicle', rateBp: 1200, maxAmountPaise: 300_000_00, tenuresMonths: [12, 24, 36], guarantorsRequired: 2 },
-  { code: 'EMERGENCY', name: 'Emergency', rateBp: 1200, maxAmountPaise: 100_000_00, tenuresMonths: [6, 12, 18], guarantorsRequired: 1 },
+  { code: 'PERSONAL', name: 'Personal', rateBp: LOAN_RATE_BP, maxAmountPaise: 300_000_00, tenuresMonths: [12, 18, 24, 36], guarantorsRequired: 2 },
+  { code: 'BUSINESS', name: 'Business', rateBp: LOAN_RATE_BP, maxAmountPaise: 500_000_00, tenuresMonths: [12, 24, 36, 48], guarantorsRequired: 2 },
+  { code: 'EDUCATION', name: 'Education', rateBp: LOAN_RATE_BP, maxAmountPaise: 400_000_00, tenuresMonths: [12, 24, 36, 48], guarantorsRequired: 1 },
+  { code: 'HOUSING', name: 'Housing', rateBp: LOAN_RATE_BP, maxAmountPaise: 1_000_000_00, tenuresMonths: [36, 48, 60], guarantorsRequired: 2 },
+  { code: 'VEHICLE', name: 'Vehicle', rateBp: LOAN_RATE_BP, maxAmountPaise: 300_000_00, tenuresMonths: [12, 24, 36], guarantorsRequired: 2 },
+  { code: 'EMERGENCY', name: 'Emergency', rateBp: LOAN_RATE_BP, maxAmountPaise: 100_000_00, tenuresMonths: [6, 12, 18], guarantorsRequired: 1 },
 ] as const;
 
 /** Society settings → Interest rates → Deposits (PRD §5.33d). ⚖ FD bands are an open question (Q6). */

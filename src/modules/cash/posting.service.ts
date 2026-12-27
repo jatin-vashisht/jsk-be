@@ -56,9 +56,9 @@ type LockedAccount = typeof accounts.$inferSelect;
 /** What another module must undo when one of its entries is reversed (EMIs: the instalments and the loan). */
 export type ReversalHook = (tx: DbOrTx, original: typeof transactions.$inferSelect) => Promise<void>;
 
-/** A loan posting (disbursal, EMI) with its journal lines worked out by the Loans module. */
+/** A loan posting (disbursal or top-up payout, EMI, part-payment) with its journal lines worked out by the Loans module. */
 export type LoanPostRequest = {
-  type: 'disbursal' | 'emi';
+  type: 'disbursal' | 'emi' | 'part_payment';
   mode: TxnMode;
   amountPaise: number;
   memberId: string;

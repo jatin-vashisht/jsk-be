@@ -7,6 +7,7 @@ import { Errors } from '../../common/errors';
 import { DB, type Db } from '../../db/db.module';
 import { AuditService } from '../audit/audit.service';
 import { schedule } from './emi';
+import { LoanChangesService } from './loan-changes.service';
 import { blockPerGuarantor, firstDueDate, loanHealth, type LoanHealth } from './loans-rules';
 import { LoansService } from './loans.service';
 
@@ -66,6 +67,7 @@ export class LoansReadService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(LoansService) private readonly loans: LoansService,
+    @Inject(LoanChangesService) private readonly changes: LoanChangesService,
   ) {}
 
   private async rows<T>(q: SQL): Promise<T[]> {
@@ -190,7 +192,7 @@ export class LoansReadService {
     );
     if (!r) throw Errors.notFound('Loan');
     const base = this.item(r, today);
-    const [quote, inst, guarantors, liens, savings, activity] = await Promise.all([
+    const [quote, inst, guarantors, liens, savings, activity, changes] = await Promise.all([
       this.loans.quoteFor(n(r.principal), r.rate_bp, r.tenure),
       this.rows<{ n: number; due_date: string; emi: string; principal: string; interest: string; paid: string; paid_on: string | null }>(
         sql`select n, due_date::text as due_date, emi_paise as emi, principal_paise as principal, interest_paise as interest, paid_paise as paid, paid_on::text as paid_on from loan_installments where loan_id = ${r.id} order by n`,
@@ -205,6 +207,7 @@ export class LoansReadService {
         sql`select a.account_no, a.balance_paise as balance from accounts a join members m on m.id = a.member_id where m.member_no = ${r.member_no} and a.product = 'SB' and a.status = 'active' limit 1`,
       ),
       this.audit.forRecord('loan', r.loan_no, 50),
+      this.changes.changesOf(r.id),
     ]);
     // Before issue the schedule is projected from today; after issue it is the fixed one.
     const projected = inst.length === 0;
@@ -225,10 +228,14 @@ export class LoansReadService {
           };
         });
     if (!projected) {
-      let balance = n(r.principal);
-      for (const s of rows) {
-        balance -= s.principalPaise;
+      // Backwards from ₹0 after the last EMI: before row n, add its principal; a part-payment made just before
+      // row n raised the balance before it, an approved top-up lowered it.
+      const steps = new Map<number, number>();
+      for (const c of await this.changes.stepsOf(r.id)) steps.set(c.nextN, (steps.get(c.nextN) ?? 0) + c.deltaPaise);
+      let balance = 0;
+      for (const s of [...rows].reverse()) {
         s.balanceAfterPaise = balance;
+        balance += s.principalPaise + (steps.get(s.n) ?? 0);
       }
     }
     return {
@@ -256,7 +263,8 @@ export class LoansReadService {
         };
       }),
       schedule: rows,
-      endsOn: r.issued_on ? addMonths(firstDueDate(r.issued_on, r.emi_day), r.tenure - 1) : null,
+      endsOn: inst.length ? inst[inst.length - 1].due_date : r.issued_on ? addMonths(firstDueDate(r.issued_on, r.emi_day), r.tenure - 1) : null,
+      changes,
       activity: [...activity].reverse().map((a) => ({ action: a.action, at: a.at.toISOString(), by: a.actorName, reason: a.reason })),
     };
   }

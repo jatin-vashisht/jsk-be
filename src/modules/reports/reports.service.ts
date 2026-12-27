@@ -13,6 +13,8 @@ import { DayBookService } from '../daybook/daybook.service';
 import { FilesService } from '../files/files.service';
 import { LoanListsService } from '../loans/loan-lists.service';
 import { LoanServicingService } from '../loans/loan-servicing.service';
+import { loanStatusLabel } from '../loans/loans-read.service';
+import { loanHealth } from '../loans/loans-rules';
 import { ageingBucket, financialYearStart, REPORT_CATEGORIES, reportDef, reportFileName, REPORTS, trialSide } from './report-catalogue';
 import { reportRuns } from './reports.schema';
 
@@ -256,16 +258,62 @@ export class ReportsService {
     return { header, rows };
   }
 
-  private async loanLedger(): Promise<Table> {
-    const rows = await this.rows<{ loan_no: string; member_no: string; full_name: string; scheme: string; status: string; principal: string; outstanding: string; emis_paid: string; tenure: number; issued_on: string | null; closed_on: string | null }>(sql`
-      select l.loan_no, m.member_no, m.full_name, s.name as scheme, l.status, l.principal_paise as principal, l.principal_outstanding_paise as outstanding,
-             (select count(*) from loan_installments i where i.loan_id = l.id and i.paid_paise >= i.emi_paise) as emis_paid, l.tenure_months as tenure,
+  /**
+   * Loan ledger (upstream frontend Dec 2026, /reports/loan-ledger): every issued loan with what has come back so far —
+   * principal through EMIs, part-payments, interest and late fees — and what is still outstanding.
+   */
+  async loanLedgerRows(scheme?: string) {
+    const today = this.clock.today();
+    const rows = await this.rows<{
+      loan_no: string; member_no: string; full_name: string; scheme_code: string; scheme: string; status: string; principal: string; outstanding: string;
+      emis_paid: string; emis_total: string; prin: string; interest: string; late_fee: string; part_paid: string; top_ups: string; issued_on: string | null; closed_on: string | null;
+      oldest_unpaid: string | null; next_due: string | null;
+    }>(sql`
+      select l.loan_no, m.member_no, m.full_name, s.code as scheme_code, s.name as scheme, l.status, l.principal_paise as principal, l.principal_outstanding_paise as outstanding,
+             i.emis_paid, i.emis_total, i.oldest_unpaid::text as oldest_unpaid, i.next_due::text as next_due,
+             coalesce(a.prin, 0) as prin, coalesce(a.interest, 0) as interest, coalesce(a.late_fee, 0) as late_fee,
+             (select coalesce(sum(t.amount_paise), 0) from transactions t where t.loan_id = l.id and t.type = 'part_payment' and t.status = 'completed') as part_paid,
+             (select coalesce(sum(c.amount_paise), 0) from loan_changes c where c.loan_id = l.id and c.kind = 'top_up' and c.status = 'approved') as top_ups,
              l.issued_on::text as issued_on, l.closed_on::text as closed_on
       from loans l join members m on m.id = l.member_id join loan_schemes s on s.id = l.scheme_id
-      where l.status in ('active', 'closed', 'foreclosed') order by l.loan_no`);
+      left join lateral (select count(*) filter (where paid_paise >= emi_paise) as emis_paid, count(*) as emis_total,
+                                min(due_date) filter (where paid_paise < emi_paise and due_date <= ${today}) as oldest_unpaid,
+                                min(due_date) filter (where paid_paise < emi_paise) as next_due
+                         from loan_installments where loan_id = l.id) i on true
+      left join lateral (select sum(x.principal_paise) as prin, sum(x.interest_paise) as interest, sum(x.late_fee_paise) as late_fee
+                         from loan_allocations x join transactions t on t.id = x.txn_id where x.loan_id = l.id and t.status = 'completed') a on true
+      where l.status in ('active', 'closed', 'foreclosed') ${scheme ? sql`and s.code = ${scheme.toUpperCase()}` : sql``}
+      order by l.loan_no`);
+    const items = rows.map((x) => ({
+      loanNo: x.loan_no,
+      borrower: { memberNo: x.member_no, fullName: x.full_name },
+      scheme: { code: x.scheme_code, name: x.scheme },
+      status: x.status,
+      statusLabel: loanStatusLabel(x.status, x.status === 'active' ? loanHealth(x.oldest_unpaid, x.next_due, today) : null, x.closed_on),
+      issuedOn: x.issued_on,
+      closedOn: x.closed_on,
+      sanctionedPaise: n(x.principal),
+      topUpsPaise: n(x.top_ups),
+      emisPaid: n(x.emis_paid),
+      emisTotal: n(x.emis_total),
+      principalRepaidPaise: n(x.prin),
+      partPaidPaise: n(x.part_paid),
+      interestPaise: n(x.interest),
+      lateFeePaise: n(x.late_fee),
+      outstandingPaise: n(x.outstanding),
+    }));
+    const sum = (k: 'sanctionedPaise' | 'topUpsPaise' | 'principalRepaidPaise' | 'partPaidPaise' | 'interestPaise' | 'lateFeePaise' | 'outstandingPaise') => items.reduce((t, i) => t + i[k], 0);
     return {
-      header: ['Loan', 'Member ID', 'Member', 'Scheme', 'Status', 'Issued on', 'Principal (₹)', 'EMIs paid', 'Tenure (months)', 'Principal outstanding (₹)', 'Closed on'],
-      rows: rows.map((x) => [x.loan_no, x.member_no, x.full_name, x.scheme, x.status, x.issued_on, r(x.principal), n(x.emis_paid), x.tenure, r(x.outstanding), x.closed_on]),
+      items,
+      totals: { sanctionedPaise: sum('sanctionedPaise'), topUpsPaise: sum('topUpsPaise'), principalRepaidPaise: sum('principalRepaidPaise'), partPaidPaise: sum('partPaidPaise'), interestPaise: sum('interestPaise'), lateFeePaise: sum('lateFeePaise'), outstandingPaise: sum('outstandingPaise') },
+    };
+  }
+
+  private async loanLedger(): Promise<Table> {
+    const { items } = await this.loanLedgerRows();
+    return {
+      header: ['Loan', 'Account no.', 'Member', 'Scheme', 'Status', 'Issued on', 'Sanctioned (₹)', 'Of which top-ups (₹)', 'EMIs paid', 'EMIs', 'Principal repaid (₹)', 'Part-payments (₹)', 'Interest received (₹)', 'Late fees (₹)', 'Outstanding (₹)', 'Closed on'],
+      rows: items.map((x) => [x.loanNo, x.borrower.memberNo, x.borrower.fullName, x.scheme.name, x.statusLabel, x.issuedOn, r(x.sanctionedPaise), r(x.topUpsPaise), x.emisPaid, x.emisTotal, r(x.principalRepaidPaise), r(x.partPaidPaise), r(x.interestPaise), r(x.lateFeePaise), r(x.outstandingPaise), x.closedOn]),
     };
   }
 

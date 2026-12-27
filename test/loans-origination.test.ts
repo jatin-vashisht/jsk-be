@@ -6,6 +6,7 @@ import { auditLog } from '../src/modules/audit/audit.schema';
 import { journalEntries, journalLines, transactions } from '../src/modules/cash/cash.schema';
 import { loanGuarantors, loanInstallments, loans } from '../src/modules/loans/loans.schema';
 import { members } from '../src/modules/members/members.schema';
+import { loanSchemes } from '../src/modules/settings/settings.schema';
 import { createTestApp, type TestApp } from './helpers/app';
 import { resetDb } from './helpers/db';
 import { factories } from './helpers/factories';
@@ -47,6 +48,9 @@ describe('Loans: application to issue', () => {
   beforeEach(async () => {
     t.clock.set('2026-11-12T11:00:00+05:30');
     ref = await resetDb(t.db);
+    // Worked out at the old scheme rates (Personal 12 %, Business 11.5 %); the maths doesn't depend on the rate
+    // and the society's 1.5 %-a-month default is checked in emi.spec.ts and the settings tests.
+    for (const [code, rateBp] of [['PERSONAL', 1200], ['BUSINESS', 1150], ['EDUCATION', 1200], ['HOUSING', 950], ['VEHICLE', 1200], ['EMERGENCY', 1200]] as const) await t.db.update(loanSchemes).set({ rateBp }).where(eq(loanSchemes.code, code));
     await limitsNotEnforced(t.db);
     officer = await createStaff(t.db, ref, { role: 'LOAN_OFFICER', username: 'ravi.k' });
     manager = await createStaff(t.db, ref, { role: 'BRANCH_MANAGER', username: 'priya.s' });
@@ -114,7 +118,7 @@ describe('Loans: application to issue', () => {
       loanNo: 'LN-2026-0001',
       status: 'block_pending',
       rateBp: 1200,
-      quote: { emiPaise: 9_415_00, totalInterestPaise: 25_960_00, feePaise: 2_000_00, sharesPaise: 500_00, netPaise: 1_97_500_00 },
+      quote: { emiPaise: 9_415_00, totalInterestPaise: 25_951_00, feePaise: 2_000_00, sharesPaise: 500_00, netPaise: 1_97_500_00 },
       blockPerGuarantorPaise: 40_000_00,
     });
     // A second application while this one runs.

@@ -16,6 +16,9 @@ import { counterLabel, parseArray, statusLabel, txnLabel, type TxnRow } from '..
  *  - Overdue days = today − oldest unpaid due date; 1–30 → overdue, >30 → "NPA · 30+".
  */
 const n = (v: unknown) => Number(v ?? 0);
+/** Overdue more than this many days = NPA (loans-rules NPA_AFTER_DAYS); FDs maturing within this many days. */
+const NPA_DAYS = 30;
+const FD_DAYS = 30;
 const round1 = (v: number) => Math.round(v * 10) / 10;
 const changePct = (now: number, before: number) => (before > 0 ? round1(((now - before) / before) * 100) : null);
 const COLLECTION = sql`t.status = 'completed' and t.direction = 'in' and t.type in ('deposit', 'emi', 'fee', 'share')`;
@@ -145,6 +148,44 @@ export class DashboardService {
   }
 
   // ── Loan portfolio health ──────────────────────────────────────────────────────────────────
+  /** "Reports at a glance": the same figures as the Day book, Overdue & NPA, Profit & loss and FD maturity reports. */
+  async reportsGlance() {
+    const today = this.clock.today();
+    const [y, m] = today.split('-').map(Number);
+    const since = `${m >= 4 ? y : y - 1}-04-01`;
+    const [[cash], [book], [od], [interest], [fd]] = await Promise.all([
+      this.rows<{ closing: string; entries: string }>(sql`
+        select (select coalesce(sum(jl.debit_paise - jl.credit_paise), 0) from journal_lines jl join journal_entries je on je.id = jl.entry_id
+                where jl.gl_code = 'CASH' and je.business_date <= ${today}) as closing,
+               (select count(*) from transactions where business_date = ${today} and status = 'completed') as entries`),
+      this.rows<{ status: 'open' | 'counted' | 'approved'; difference: string | null }>(sql`select status, difference_paise as difference from day_books where business_date = ${today}`),
+      this.rows<{ loans: string; npa: string; overdue: string; npa_outstanding: string }>(sql`
+        with behind as (
+          select l.id, l.principal_outstanding_paise as outstanding, min(i.due_date) as oldest, sum(i.emi_paise - i.paid_paise) as overdue
+          from loans l join loan_installments i on i.loan_id = l.id
+          where l.status = 'active' and i.paid_paise < i.emi_paise and i.due_date < ${today}
+          group by l.id)
+        select count(*) as loans, count(*) filter (where ${today}::date - oldest > ${NPA_DAYS}) as npa, coalesce(sum(overdue), 0) as overdue,
+               coalesce(sum(outstanding) filter (where ${today}::date - oldest > ${NPA_DAYS}), 0) as npa_outstanding
+        from behind`),
+      this.rows<{ earned: string; paid: string }>(sql`
+        select coalesce(sum(case when jl.gl_code = 'INT_INCOME' then jl.credit_paise - jl.debit_paise end), 0) as earned,
+               coalesce(sum(case when jl.gl_code = 'INT_EXPENSE' then jl.debit_paise - jl.credit_paise end), 0) as paid
+        from journal_lines jl join journal_entries je on je.id = jl.entry_id
+        where jl.gl_code in ('INT_INCOME', 'INT_EXPENSE') and je.business_date between ${since} and ${today}`),
+      this.rows<{ count: string; amount: string }>(sql`
+        select count(*) as count, coalesce(sum(a.balance_paise), 0) as amount
+        from accounts a join account_fd_terms f on f.account_id = a.id
+        where a.status = 'active' and f.maturity_date between ${today} and ${addDays(today, FD_DAYS)}`),
+    ]);
+    return {
+      dayBook: { date: today, closingCashPaise: n(cash.closing), entries: n(cash.entries), status: book?.status ?? ('open' as const), differencePaise: book?.difference == null ? null : n(book.difference) },
+      overdue: { loans: n(od.loans), npaLoans: n(od.npa), overduePaise: n(od.overdue), npaOutstandingPaise: n(od.npa_outstanding) },
+      interest: { since, earnedPaise: n(interest.earned), paidOnDepositsPaise: n(interest.paid) },
+      fdMaturing: { days: FD_DAYS, count: n(fd.count), amountPaise: n(fd.amount) },
+    };
+  }
+
   async portfolio() {
     const today = this.clock.today();
     const loans = await this.loanPositions(today);

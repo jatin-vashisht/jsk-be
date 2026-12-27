@@ -164,6 +164,10 @@ Rules the PostingService enforces: account and membership open; money leaving an
 | `GET /guarantors?tab=all\|overdue\|not_notified\|block_pending&scheme=&q=` · `GET /guarantors/stats` · `POST /guarantors/notify` | Guarantors (§5.11): register, KPIs, Notify all | `loans.view` · notify: `loans.edit` |
 | `GET /recovery` | Recovery list (§5.22): running loans with an overdue EMI, oldest first, borrower and guarantor contacts | `repayments.view` |
 | `POST /transactions/:txnNo/reverse` (changed) | EMIs can now be reversed (the instalments and outstanding go back); disbursals can't yet | `superadmin` |
+| `GET /loans/:loanNo/part-payment?amountPaise=` · `POST /loans/:loanNo/part-payments {amountPaise, choice: reduce_emi\|reduce_tenure, mode, reference?, sourceAccountNo?}` | Part-payment (upstream Dec 2026): both choices with the new EMI / end date and interest saved; the receipt goes straight to principal and the unpaid EMIs are worked out again; the whole outstanding closes the loan | `loans.view` · `repayments.create` + `cash.post` |
+| `GET /loans/:loanNo/top-up?amountPaise=&months=&emiDay=` · `POST /loans/:loanNo/top-ups {amountPaise, months, emiDay, purpose}` · `POST /loans/:loanNo/top-ups/:ref/cancel` · `POST /loans/:loanNo/top-ups/:ref/approve {challengeId, otp}` | Top-up (upstream Dec 2026): limit, quote, guarantors' extra 20% blocks; request (replaces a pending one) → super admin approves with a code (`POST /approvals/challenges {action: 'loan.top_up', recordId: TOP-…}`) → liens, payout less the 1% fee to savings (DSB voucher), new schedule | `loans.view` · `loans.create` · approve: `superadmin` |
+| `GET /reports/loan-ledger?scheme=` | Loan ledger page: per loan principal repaid, part-payments, interest and late fees received, top-ups, outstanding | `reports.view` |
+| `GET /dashboard/reports-glance` | Dashboard "Reports at a glance": closing cash and entries today, overdue & NPA, interest since 1 April, FDs maturing in 30 days | `dashboard.society` |
 
 ### Members API (module 6)
 All under `/api/v1/members`. View: `members.view` (every role) · register: `members.create` (cashier, data entry, branch manager, super admin) · edit: `members.edit` (data entry, branch manager, super admin) · KYC check and committee decision: `members.approve` (branch manager, super admin).
@@ -357,7 +361,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-LOAN-4 | Demo loans have no lien rows, so the Guarantors register shows ₹0 blocked for them (new loans block normally) | Demo data predates liens | Only if wanted for demos |
 | SKIP-LOAN-5 | Reversing a disbursal (un-issuing a loan) and reversing the payment that **closed** a loan (refused with `LOAN_NOT_RUNNING`: the liens were already released) | Needs a rule for re-blocking guarantor funds and cancelling the schedule | Ask the society |
 | SKIP-LOAN-6 | Recovery list location (map pin): `location` is always null | PRD §5.22: how and when a location is recorded is open | Answer + design |
-| SKIP-LOAN-7 | Loan top-ups, restructuring, NPA write-off, moratorium | Not in the PRD flows | Ask the society |
+| SKIP-LOAN-7 | ~~Loan top-ups~~ (**done**, Dec 2026 sync: part-payment and top-up). Still skipped: restructuring, NPA write-off, moratorium | Not in the PRD flows | Ask the society |
 | SKIP-MEM-10 | Bank name from the IFSC (registration has no bank name field; it's optional) | Needs an IFSC lookup (free Razorpay IFSC API) | Any time |
 
 ---
@@ -449,6 +453,10 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | A83 | ⚖ Tickets are handled **inside the product by the super admin** (DEC-13): anyone raises; the super admin sees all, replies and sets In progress / Planned / Resolved; a reply from the raiser reopens a resolved ticket; text with a 12-digit Aadhaar-like number is refused | Help desk |
 | A84 | ⚖ Search groups follow view permissions: members (`members.view`), loans (`loans.view`), transactions (deposits / withdrawals / repayments view), accounts (`deposits.view` or `members.view`); quick results show 5 per group; at least 2 characters | Search |
 | A85 | ⚖ The Audit Log is for the super admin only (`audit.view`); exports go up to 50,000 rows per file | Audit Log |
+| A86 | ⚖ Upstream rules (Dec 2026) copied as-is: every scheme 1.5 % a month on the reducing balance; late fee 0.25 % of the whole EMI once after a 15-day grace window (both editable in Society settings); payments clear the late fee, then interest, then principal. Loans already running keep the rate they were issued at | Loans |
+| A87 | ⚖ A part-payment or top-up is refused while an EMI is due, overdue or part paid ("collect it first"); a part-payment is taken on today's business date (no back-dating, the day book locks past days) | Loans |
+| A88 | ⚖ Top-up: EMI day 5th / 10th / 15th / 20th; first EMI on that day in the next due month, never today or earlier; new tenure from the scheme's tenures; payout only to the borrower's savings; the figures are worked out again at approval (an EMI may have been paid since the request); a new request replaces a pending one | Loans |
+| A89 | ⚖ Part-payments and top-up payouts can't be reversed yet (`REVERSAL_NOT_SUPPORTED`, like disbursals) | Corrections |
 | A65 | Collecting EMIs and foreclosing need `repayments.create` + `cash.post` (cashiers, accountants, loan officers, recovery agents, branch managers, super admin); "Notify all" guarantors needs `loans.edit`; the Recovery list needs `repayments.view` | Permissions |
 | A55 | Branch managers (when allowed) top up staff of their own branch, never themselves, up to the "branch manager cap" in total per day; the daily maximum per person still applies | Daily limits |
 

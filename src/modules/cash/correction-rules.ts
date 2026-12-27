@@ -22,7 +22,7 @@ export function reversalProblem(e: Entry): AppError | null {
   if (e.type === 'reversal') return new AppError(HttpStatus.CONFLICT, 'NOT_REVERSIBLE', "A reversal can't itself be reversed.");
   if (e.status === 'reversed') return new AppError(HttpStatus.CONFLICT, 'NOT_REVERSIBLE', `${e.txnNo} has already been reversed.`);
   if (e.status !== 'completed') return new AppError(HttpStatus.CONFLICT, 'NOT_REVERSIBLE', 'Only completed entries can be reversed.');
-  if (!(REVERSIBLE_TYPES as readonly string[]).includes(e.type)) return new AppError(HttpStatus.CONFLICT, 'REVERSAL_NOT_SUPPORTED', "Interest and loan disbursal entries can't be reversed here yet.");
+  if (!(REVERSIBLE_TYPES as readonly string[]).includes(e.type)) return new AppError(HttpStatus.CONFLICT, 'REVERSAL_NOT_SUPPORTED', "Interest, loan disbursal, top-up and part-payment entries can't be reversed here yet.");
   return null;
 }
 

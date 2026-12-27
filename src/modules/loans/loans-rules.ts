@@ -49,18 +49,20 @@ export function loanHealth(oldestUnpaidDue: IsoDate | null, nextDue: IsoDate | n
   return { status: 'regular', daysOverdue: 0 };
 }
 
-/** ⚖ Penal interest, worked out when the EMI is collected: the monthly rate on what is overdue, by the day. */
-export function penalFor(overduePaise: number, daysLate: number, bpPerMonth: number): number {
-  if (daysLate <= 0 || overduePaise <= 0) return 0;
-  return wholeRupees((overduePaise * bpPerMonth * daysLate) / 10_000 / 30);
+/** Settings → Fees & charges: the late fee (0.25 % of the whole EMI) and the grace window (15 days). */
+export type LateFeePolicy = { lateFeeBp: number; lateFeeGraceDays: number };
+
+/** Late fee for one EMI: nothing within the grace window, then a share of the whole EMI, charged once (whole rupees). */
+export function lateFeeFor(emiPaise: number, daysLate: number, policy: LateFeePolicy): number {
+  return daysLate > policy.lateFeeGraceDays ? wholeRupees((emiPaise * policy.lateFeeBp) / 10_000) : 0;
 }
 
 export function nextLoanNo(year: number, lastN: number | null): string {
   return `LN-${year}-${String((lastN ?? 0) + 1).padStart(4, '0')}`;
 }
 
-export type InstalmentDue = { n: number; dueDate: IsoDate; emiPaise: number; principalPaise: number; interestPaise: number; paidPaise: number };
-export type Allocation = { n: number; penalPaise: number; interestPaise: number; principalPaise: number; emiPaidPaise: number };
+export type InstalmentDue = { n: number; dueDate: IsoDate; emiPaise: number; principalPaise: number; interestPaise: number; paidPaise: number; /** Late fee already paid on this EMI by earlier payments. */ lateFeePaidPaise?: number };
+export type Allocation = { n: number; lateFeePaise: number; interestPaise: number; principalPaise: number; emiPaidPaise: number };
 
 /** What is still owed on an instalment: earlier payments went to its interest first. */
 export function remainingOf(i: InstalmentDue) {
@@ -68,28 +70,34 @@ export function remainingOf(i: InstalmentDue) {
   return { interestPaise: i.interestPaise - interestPaid, principalPaise: i.principalPaise - (i.paidPaise - interestPaid) };
 }
 
+/** The late fee still to collect on an instalment if it is paid on `today` (charged once). */
+export function lateFeeOwed(i: InstalmentDue, today: IsoDate, policy: LateFeePolicy): number {
+  if (i.paidPaise >= i.emiPaise || i.dueDate >= today) return 0;
+  return Math.max(0, lateFeeFor(i.emiPaise, daysBetween(i.dueDate, today), policy) - (i.lateFeePaidPaise ?? 0));
+}
+
 /**
- * Splits a payment over the unpaid instalments, oldest first; within each: penal (only if it is
- * late), interest, then principal. Future instalments can be paid early (no penal).
+ * Splits a payment over the unpaid instalments, oldest first; within each: the late fee (only once it is
+ * past the grace window, and only once), interest, then principal. Future instalments can be paid early.
  */
-export function allocatePayment(amountPaise: number, rows: InstalmentDue[], today: IsoDate, penalBpPerMonth: number) {
+export function allocatePayment(amountPaise: number, rows: InstalmentDue[], today: IsoDate, policy: LateFeePolicy) {
   let left = amountPaise;
   let maxPaise = 0;
   const allocations: Allocation[] = [];
   for (const i of [...rows].sort((a, b) => a.n - b.n)) {
     if (i.paidPaise >= i.emiPaise) continue;
     const owed = remainingOf(i);
-    const penal = i.dueDate < today ? penalFor(i.emiPaise - i.paidPaise, daysBetween(i.dueDate, today), penalBpPerMonth) : 0;
-    maxPaise += penal + owed.interestPaise + owed.principalPaise;
+    const fee = lateFeeOwed(i, today, policy);
+    maxPaise += fee + owed.interestPaise + owed.principalPaise;
     if (left <= 0) continue;
-    const p = Math.min(left, penal);
-    const int = Math.min(left - p, owed.interestPaise);
-    const prin = Math.min(left - p - int, owed.principalPaise);
-    left -= p + int + prin;
-    allocations.push({ n: i.n, penalPaise: p, interestPaise: int, principalPaise: prin, emiPaidPaise: int + prin });
+    const f = Math.min(left, fee);
+    const int = Math.min(left - f, owed.interestPaise);
+    const prin = Math.min(left - f - int, owed.principalPaise);
+    left -= f + int + prin;
+    allocations.push({ n: i.n, lateFeePaise: f, interestPaise: int, principalPaise: prin, emiPaidPaise: int + prin });
   }
-  const sum = (k: 'penalPaise' | 'interestPaise' | 'principalPaise') => allocations.reduce((s, a) => s + a[k], 0);
-  return { allocations, totals: { penalPaise: sum('penalPaise'), interestPaise: sum('interestPaise'), principalPaise: sum('principalPaise') }, maxPaise, leftoverPaise: left };
+  const sum = (k: 'lateFeePaise' | 'interestPaise' | 'principalPaise') => allocations.reduce((s, a) => s + a[k], 0);
+  return { allocations, totals: { lateFeePaise: sum('lateFeePaise'), interestPaise: sum('interestPaise'), principalPaise: sum('principalPaise') }, maxPaise, leftoverPaise: left };
 }
 
 /** "EMI 3", "EMI 3–4", "EMI 1, 3–5": consecutive instalments as ranges. */

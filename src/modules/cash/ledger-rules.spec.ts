@@ -38,14 +38,14 @@ describe('journalLegs (double entry)', () => {
     ]);
   });
 
-  it('loans: disbursal debits the loan; an EMI splits into principal, interest and penal', () => {
+  it('loans: disbursal debits the loan; an EMI splits into principal, interest and late fee', () => {
     expect(journalLegs({ type: 'disbursal', mode: 'neft', amountPaise: 50_000_00, loanId: 'ln-1' })[0]).toEqual({ gl: 'LOANS', loanId: 'ln-1', debitPaise: 50_000_00, creditPaise: 0 });
-    const emi = journalLegs({ type: 'emi', mode: 'cash', amountPaise: 5_649_00, loanId: 'ln-1', allocation: { principalPaise: 4_649_00, interestPaise: 950_00, penalPaise: 50_00 } });
+    const emi = journalLegs({ type: 'emi', mode: 'cash', amountPaise: 5_649_00, loanId: 'ln-1', allocation: { principalPaise: 4_649_00, interestPaise: 950_00, lateFeePaise: 50_00 } });
     expect(emi.map((l) => [l.gl, l.debitPaise, l.creditPaise])).toEqual([
       ['CASH', 5_649_00, 0],
       ['LOANS', 0, 4_649_00],
       ['INT_INCOME', 0, 950_00],
-      ['PENAL_INCOME', 0, 50_00],
+      ['LATE_FEE_INCOME', 0, 50_00],
     ]);
     expect(journalLegs({ type: 'emi', mode: 'upi', amountPaise: 100, loanId: 'ln-1' }).map((l) => l.gl)).toEqual(['BANK', 'LOANS']);
     expect(journalLegs({ type: 'emi', mode: 'cash', amountPaise: 100, loanId: 'ln-1', allocation: { principalPaise: 0, interestPaise: 100 } }).map((l) => l.gl)).toEqual(['CASH', 'INT_INCOME']);

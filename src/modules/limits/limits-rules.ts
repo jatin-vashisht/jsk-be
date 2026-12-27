@@ -20,6 +20,7 @@ export function limitKind(type: string, mode: string): LimitKind | null {
     case 'share':
       return 'fees';
     case 'emi':
+    case 'part_payment': // counts like an EMI (upstream frontend: postCash kind "emi")
       return 'emis';
     case 'disbursal':
       return 'loanPayouts';

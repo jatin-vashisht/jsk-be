@@ -90,7 +90,7 @@ export class LoanFormOptionsDto extends createZodDto(
     guarantorBlockPct: z.number(),
     maxGuarantees: z.number().int(),
     minAmountPaise: money,
-    penalBpPerMonth: z.number().int(),
+    lateFee: z.object({ bp: z.number().int().describe('of the whole EMI, charged once'), graceDays: z.number().int() }),
   }),
 ) {}
 export class EligibilityDto extends createZodDto(
@@ -185,6 +185,19 @@ export class LoanDetailDto extends createZodDto(
       z.object({ n: z.number().int(), dueDate: z.string(), emiPaise: money, principalPaise: money, interestPaise: money, balanceAfterPaise: money, paidPaise: money, status: z.enum(['projected', 'paid', 'overdue', 'next_due', 'upcoming']) }),
     ),
     endsOn: z.string().nullable(),
+    changes: z.array(
+      z.object({
+        kind: z.enum(['part_payment', 'top_up']),
+        id: z.string().describe('TOP-2026-0001 for a top-up; the receipt for a part-payment'),
+        status: z.enum(['done', 'pending', 'approved', 'cancelled']),
+        amountPaise: money,
+        choice: z.enum(['reduce_emi', 'reduce_tenure']).nullable(),
+        months: z.number().int().nullable(),
+        receiptNo: z.string().nullable(),
+        at: z.string(),
+        by: z.object({ staffNo: z.string(), fullName: z.string() }),
+      }),
+    ),
     activity: z.array(z.object({ action: z.string(), at: z.string(), by: z.string().nullable(), reason: z.string().nullable() })),
   }),
 ) {}
@@ -200,7 +213,7 @@ const payFields = {
 };
 export class CollectEmiDto extends createZodDto(
   z.object({
-    amountPaise: z.number({ error: 'Enter the amount' }).int('Whole rupees only').positive('Enter the amount').multipleOf(100, 'Whole rupees only').describe('paise: penal first, then interest, then principal, oldest instalment first'),
+    amountPaise: z.number({ error: 'Enter the amount' }).int('Whole rupees only').positive('Enter the amount').multipleOf(100, 'Whole rupees only').describe('paise: late fee first, then interest, then principal, oldest instalment first'),
     ...payFields,
   }),
 ) {}
@@ -213,16 +226,16 @@ export class GuarantorsQueryDto extends createZodDto(
   z.object({ tab: z.enum(['all', 'overdue', 'not_notified', 'block_pending']).default('all'), scheme: z.string().trim().toUpperCase().optional(), q: z.string().trim().max(60).optional() }),
 ) {}
 
-const allocation = z.object({ penalPaise: money, interestPaise: money, principalPaise: money });
+const allocation = z.object({ lateFeePaise: money, interestPaise: money, principalPaise: money });
 export class LoanDueDto extends createZodDto(
   z.object({
     loanNo: z.string(),
     nextEmi: z.object({ n: z.number().int(), dueDate: z.string(), emiPaise: money, paidPaise: money, of: z.number().int() }).nullable(),
     overdueEmis: z.number().int(),
     overduePaise: money,
-    penalPaise: money,
-    duePaise: money.describe('overdue + penal, or the next EMI when nothing is overdue'),
-    maxPaise: money.describe('everything left on the schedule plus penal; more than this needs foreclosure'),
+    lateFeePaise: money,
+    duePaise: money.describe('overdue + late fees, or the next EMI when nothing is overdue'),
+    maxPaise: money.describe('everything left on the schedule plus late fees; more than this needs foreclosure'),
     principalOutstandingPaise: money,
   }),
 ) {}
@@ -252,7 +265,7 @@ export class ForeclosureQuoteDto extends createZodDto(
     unpaidInterestPaise: money.describe('interest on instalments already due'),
     interestAccruedPaise: money.describe('interest since the last due date, by the day'),
     interestDays: z.number().int(),
-    penalPaise: money,
+    lateFeePaise: money,
     chargePaise: money.describe('foreclosure charge (0 for now)'),
     payoffPaise: money,
   }),
@@ -262,17 +275,17 @@ const loanTxn = z.object({
   receiptNo: z.string().nullable(),
   businessDate: z.string(),
   postedAt: z.string(),
-  label: z.string().describe('"EMI 3", "EMI 3–4", "Foreclosure", "Loan issued"'),
+  label: z.string().describe('"EMI 3", "EMI 3–4", "Foreclosure", "Loan issued", "Part-payment", "Top-up issued"'),
   mode: z.string(),
   amountPaise: money,
   principalPaise: money,
   interestPaise: money,
-  penalPaise: money,
+  lateFeePaise: money,
   balanceAfterPaise: money,
   status: z.string(),
 });
 export class LoanTransactionsDto extends createZodDto(
-  z.object({ loanNo: z.string(), items: z.array(loanTxn), totals: z.object({ receivedPaise: money, principalPaise: money, interestPaise: money, penalPaise: money }) }),
+  z.object({ loanNo: z.string(), items: z.array(loanTxn), totals: z.object({ receivedPaise: money, principalPaise: money, interestPaise: money, lateFeePaise: money }) }),
 ) {}
 const borrower = z.object({ memberNo: z.string(), fullName: z.string(), mobile: z.string() });
 export class RepaymentsDto extends createZodDto(
@@ -289,6 +302,7 @@ export class RepaymentsDto extends createZodDto(
         dueOn: z.string().nullable(),
         amountPaise: money,
         paidPaise: money,
+        lateFeePaise: money.describe('late fee due with this EMI if paid today (0 within the grace window or once paid)'),
         status: z.enum(['due', 'part_paid', 'overdue', 'received']),
         daysOverdue: z.number().int(),
         receivedOn: z.string().nullable(),

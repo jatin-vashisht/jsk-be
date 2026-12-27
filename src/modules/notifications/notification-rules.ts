@@ -14,6 +14,7 @@ export type NotifyEvent =
   | { type: 'limit.warning'; staffId: string; staffName: string; usedPaise: number; limitPaise: number; percent: number }
   | { type: 'member.registered'; memberNo: string; memberName: string; byName: string }
   | { type: 'loan.awaiting_approval'; loanNo: string; memberName: string; amountPaise: number; byName: string }
+  | { type: 'loan.top_up_requested'; loanNo: string; ref: string; memberName: string; amountPaise: number; months: number; byName: string; byStaffId: string }
   | { type: 'loan.decided'; loanNo: string; memberName: string; approved: boolean; reason: string | null; toStaffId: string | null; byName: string }
   | { type: 'withdrawal.held'; txnNo: string; accountNo: string; memberName: string; amountPaise: number; posterId: string; posterName: string }
   | { type: 'daybook.counted'; date: IsoDate; countedPaise: number; differenceText: string; byName: string }
@@ -73,6 +74,8 @@ export function messageFor(e: NotifyEvent): Message {
       return { ...base, category: 'approvals', pref: 'approval', title: 'New member waiting for approval', body: `${e.memberName} (${e.memberNo}) · registered by ${e.byName}`, link: `/members/${e.memberNo}` };
     case 'loan.awaiting_approval':
       return { ...base, category: 'approvals', pref: 'approval', title: `Loan ${e.loanNo} is waiting for approval`, body: `${e.memberName} · ${rupees(e.amountPaise)} · guarantor funds blocked by ${e.byName}`, link: `/loans/${e.loanNo}` };
+    case 'loan.top_up_requested':
+      return { ...base, category: 'approvals', pref: 'approval', title: `Top-up for ${e.loanNo} is waiting for approval`, body: `${e.memberName} · ${rupees(e.amountPaise)} more · ${e.months} months · requested by ${e.byName}`, link: `/loans/${e.loanNo}/top-up` };
     case 'loan.decided':
       return {
         ...base,
@@ -130,6 +133,8 @@ export function audienceOf(e: NotifyEvent): Audience {
       return { permission: 'members.approve' };
     case 'loan.awaiting_approval':
       return { permission: 'loans.approve' };
+    case 'loan.top_up_requested':
+      return { permission: 'superadmin', except: [e.byStaffId] };
     case 'loan.decided':
       return { staffIds: e.toStaffId ? [e.toStaffId] : [] };
     case 'withdrawal.held':

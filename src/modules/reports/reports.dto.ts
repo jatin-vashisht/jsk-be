@@ -62,3 +62,32 @@ export const runSchema = z.object({
 });
 export class RunDto extends createZodDto(runSchema) {}
 export class HistoryDto extends createZodDto(z.object({ items: z.array(runSchema), total: z.number().int(), page: z.number().int(), pageSize: z.number().int() })) {}
+
+// ── Loan ledger page (upstream frontend Dec 2026: /reports/loan-ledger) ──────────────────────────
+const money = z.number().int();
+export class LoanLedgerQueryDto extends createZodDto(z.object({ scheme: z.string().trim().toUpperCase().optional().describe('Scheme code, e.g. PERSONAL') })) {}
+export class LoanLedgerDto extends createZodDto(
+  z.object({
+    items: z.array(
+      z.object({
+        loanNo: z.string(),
+        borrower: z.object({ memberNo: z.string(), fullName: z.string() }),
+        scheme: z.object({ code: z.string(), name: z.string() }),
+        status: z.string(),
+        statusLabel: z.string(),
+        issuedOn: z.string().nullable(),
+        closedOn: z.string().nullable(),
+        sanctionedPaise: money.describe('Loan plus approved top-ups'),
+        topUpsPaise: money,
+        emisPaid: z.number().int(),
+        emisTotal: z.number().int(),
+        principalRepaidPaise: money.describe('Through EMIs'),
+        partPaidPaise: money,
+        interestPaise: money,
+        lateFeePaise: money,
+        outstandingPaise: money,
+      }),
+    ),
+    totals: z.object({ sanctionedPaise: money, topUpsPaise: money, principalRepaidPaise: money, partPaidPaise: money, interestPaise: money, lateFeePaise: money, outstandingPaise: money }),
+  }),
+) {}

@@ -6,7 +6,8 @@ import { toCsv } from '../../common/csv';
 import { addMonths, daysBetween, monthStart, type IsoDate } from '../../common/dates';
 import { DB, type Db, type DbOrTx } from '../../db/db.module';
 import { AuditService } from '../audit/audit.service';
-import { loanHealth } from './loans-rules';
+import { SocietyPolicy } from '../settings/society-policy';
+import { lateFeeOwed, loanHealth } from './loans-rules';
 import { guarantorNotices, loanOverdueAlerts } from './loans.schema';
 import { loanStatusLabel } from './loans-read.service';
 
@@ -22,6 +23,7 @@ export class LoanListsService {
     @Inject(DB) private readonly db: Db,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(SocietyPolicy) private readonly policy: SocietyPolicy,
   ) {}
 
   private async rows<T>(q: SQL): Promise<T[]> {
@@ -39,12 +41,12 @@ export class LoanListsService {
     const from = monthStart(today);
     const to = addMonths(from, 1);
     const search = q ? sql`and (l.loan_no ilike ${like(q)} or m.full_name ilike ${like(q)} or m.member_no ilike ${like(q)})` : sql``;
-    type R = { loan_no: string; member_no: string; full_name: string; mobile: string; n: number; tenure: number; due_date: string; amount: string; paid: string; received_on: string | null; receipt_no: string | null; mode: string | null };
+    type R = { loan_no: string; member_no: string; full_name: string; mobile: string; n: number; tenure: number; due_date: string; amount: string; paid: string; received_on: string | null; receipt_no: string | null; mode: string | null; fee_paid: string };
     const rows =
       tab === 'received'
         ? await this.rows<R>(sql`
             select l.loan_no, m.member_no, m.full_name, m.mobile, a.n, l.tenure_months as tenure, i.due_date::text as due_date, t.amount_paise as amount, t.amount_paise as paid,
-                   t.business_date::text as received_on, t.receipt_no, t.mode
+                   t.business_date::text as received_on, t.receipt_no, t.mode, 0 as fee_paid
             from transactions t join loans l on l.id = t.loan_id join members m on m.id = l.member_id
             join lateral (select min(installment_n) as n from loan_allocations where txn_id = t.id) a on true
             left join loan_installments i on i.loan_id = l.id and i.n = a.n
@@ -52,11 +54,14 @@ export class LoanListsService {
             order by t.posted_at desc`)
         : await this.rows<R>(sql`
             select l.loan_no, m.member_no, m.full_name, m.mobile, i.n, l.tenure_months as tenure, i.due_date::text as due_date, i.emi_paise as amount, i.paid_paise as paid,
-                   null as received_on, null as receipt_no, null as mode
+                   null as received_on, null as receipt_no, null as mode,
+                   (select coalesce(sum(a.late_fee_paise), 0) from loan_allocations a join transactions t on t.id = a.txn_id
+                     where a.loan_id = l.id and a.installment_n = i.n and t.status = 'completed') as fee_paid
             from loan_installments i join loans l on l.id = i.loan_id join members m on m.id = l.member_id
             where l.status = 'active' and i.paid_paise < i.emi_paise
               and ${tab === 'overdue' ? sql`i.due_date < ${today}` : sql`i.due_date >= ${today} and i.due_date < ${to}`} ${search}
             order by i.due_date, l.loan_no`);
+    const fees = await this.policy.loanFees();
     const items = rows.map((r) => ({
       loanNo: r.loan_no,
       borrower: { memberNo: r.member_no, fullName: r.full_name, mobile: r.mobile },
@@ -65,6 +70,8 @@ export class LoanListsService {
       dueOn: r.due_date,
       amountPaise: n(r.amount),
       paidPaise: n(r.paid),
+      // The one-off late fee due with this EMI if it is paid today (0 inside the grace window, or once paid).
+      lateFeePaise: tab === 'received' ? 0 : lateFeeOwed({ n: r.n, dueDate: r.due_date, emiPaise: n(r.amount), principalPaise: 0, interestPaise: 0, paidPaise: n(r.paid), lateFeePaidPaise: n(r.fee_paid) }, today, fees),
       status: tab === 'received' ? 'received' : tab === 'overdue' ? 'overdue' : n(r.paid) > 0 ? 'part_paid' : 'due',
       daysOverdue: tab === 'overdue' ? daysBetween(r.due_date, today) : 0,
       receivedOn: r.received_on,

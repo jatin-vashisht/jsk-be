@@ -21,7 +21,8 @@ curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt-get install -y nodejs redis-server nginx certbot python3-certbot-nginx git
 sudo systemctl enable --now redis-server nginx
 
-sudo npm install -g pm2
+# The lock file is written by npm 11; Node 22 comes with npm 10, whose `npm ci` refuses it.
+sudo npm install -g npm@11 pm2
 sudo pm2 startup systemd -u "$USER" --hp "$HOME" >/dev/null
 
 sudo mkdir -p /opt/jsk-be

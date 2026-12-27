@@ -5,7 +5,8 @@
   "description": "Jai Shri Vishnu Society CRM: backend API (NestJS modular monolith, PostgreSQL, Redis)",
   "license": "UNLICENSED",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.12",
+    "npm": ">=11"
   },
   "scripts": {
     "dev": "nest start --watch",

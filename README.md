@@ -15,6 +15,7 @@ The frontend (Next.js) is a separate repository: [jatin-vashisht/JSKCRM](https:/
 | Tool | Version | Check with |
 |---|---|---|
 | [Node.js](https://nodejs.org) | 22.12 or newer (npm comes with it) | `node -v` |
+| npm | 11 or newer. Node 22 comes with npm 10, which refuses this lock file ("Missing: chokidar@4.0.3 from lock file"): run `npm install -g npm@11` once | `npm -v` |
 | [Docker Desktop](https://www.docker.com/products/docker-desktop/) | any recent version, **running** | `docker compose version` |
 | Git | any | `git --version` |
 

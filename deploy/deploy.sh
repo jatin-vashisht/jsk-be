@@ -9,5 +9,7 @@ npm run build
 npm prune --omit=dev --no-audit --no-fund
 node dist/scripts/setup.js "$@"      # migrations + reference data (+ first super admin, or demo data with --demo)
 pm2 startOrReload deploy/ecosystem.config.cjs --update-env
+# One process on the t3.micro: remove a separate worker left from an earlier split run.
+[ "${JSK_SPLIT_WORKER:-}" = "1" ] || pm2 delete jsk-worker >/dev/null 2>&1 || true
 pm2 save
 curl -fsS http://127.0.0.1:4000/api/v1/health && echo " ← API healthy"

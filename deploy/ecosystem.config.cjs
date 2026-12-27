@@ -1,24 +1,33 @@
 /**
- * PM2 processes on the EC2 (deploy/README.md). The API serves HTTP on 127.0.0.1:4000 behind nginx; the worker runs
- * the background jobs (notifications, emails, daily scans). Both read /opt/jsk-be/.env.
+ * PM2 processes on the EC2 (deploy/README.md). Both read /opt/jsk-be/.env.
+ *
+ * t3.micro (1 GB, DEC-19): one process, the API with the background jobs inside (WORKER_ENABLED=true), its heap
+ * capped so it never pushes the server into swap. Measured: about 185 MB, peak 247 MB.
+ * On 2 GB or more, set JSK_SPLIT_WORKER=1 when starting PM2 to run the jobs as their own process instead.
  */
-module.exports = {
-  apps: [
-    {
-      name: 'jsk-api',
-      cwd: '/opt/jsk-be',
-      script: 'dist/main.js',
-      env: { NODE_ENV: 'production', WORKER_ENABLED: 'false' },
-      max_memory_restart: '600M',
-      time: true,
-    },
-    {
-      name: 'jsk-worker',
-      cwd: '/opt/jsk-be',
-      script: 'dist/worker.js',
-      env: { NODE_ENV: 'production' },
-      max_memory_restart: '500M',
-      time: true,
-    },
-  ],
-};
+const split = process.env.JSK_SPLIT_WORKER === '1';
+
+const apps = [
+  {
+    name: 'jsk-api',
+    cwd: '/opt/jsk-be',
+    script: 'dist/main.js',
+    node_args: '--max-old-space-size=320',
+    env: { NODE_ENV: 'production', WORKER_ENABLED: split ? 'false' : 'true' },
+    max_memory_restart: '450M',
+    time: true,
+  },
+];
+if (split) {
+  apps.push({
+    name: 'jsk-worker',
+    cwd: '/opt/jsk-be',
+    script: 'dist/worker.js',
+    node_args: '--max-old-space-size=256',
+    env: { NODE_ENV: 'production' },
+    max_memory_restart: '350M',
+    time: true,
+  });
+}
+
+module.exports = { apps };

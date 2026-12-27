@@ -74,7 +74,9 @@ ssh jsk 'bash /opt/jsk-be/deploy/deploy.sh --demo'    # without --demo for a rea
 ```
 
 It pulls `main`, installs, builds, runs the migrations and the first-run set-up (`dist/scripts/setup.js`, idempotent),
-restarts `jsk-api` and `jsk-worker` under PM2 (which also starts them at boot) and checks `/api/v1/health`.
+restarts the app under PM2 (which also starts it at boot) and checks `/api/v1/health`. On the t3.micro the API and the
+background jobs run as one process, `jsk-api`, with a memory cap (`deploy/ecosystem.config.cjs`); on 2 GB or more,
+run `JSK_SPLIT_WORKER=1 bash deploy/deploy.sh` to give the jobs their own process, `jsk-worker`.
 
 ## 6. The frontend on Vercel
 

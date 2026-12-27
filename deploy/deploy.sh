@@ -13,4 +13,6 @@ pm2 startOrReload deploy/ecosystem.config.cjs --update-env
 # One process on the t3.micro: remove a separate worker left from an earlier split run.
 [ "${JSK_SPLIT_WORKER:-}" = "1" ] || pm2 delete jsk-worker >/dev/null 2>&1 || true
 pm2 save
-curl -fsS http://127.0.0.1:4000/api/v1/health && echo " ← API healthy"
+# The API needs a few seconds to start: wait up to 30 s for it to answer.
+for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4000/api/v1/health >/dev/null 2>&1 && { echo "API healthy after ${i} s"; exit 0; }; sleep 1; done
+echo "API did not answer within 30 s: pm2 logs jsk-api" >&2; exit 1

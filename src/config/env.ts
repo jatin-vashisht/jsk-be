@@ -28,7 +28,8 @@ export const envSchema = z
     REDIS_URL: z.string({ error: 'REDIS_URL is required' }).regex(/^rediss?:\/\//, 'must be a redis:// URL'),
 
     SESSION_COOKIE_NAME: z.string().default('jsk_sid'),
-    DEVICE_COOKIE_NAME: z.string().default('jsk_did'), // long-lived browser id for new-device sign-in alerts
+    DEVICE_COOKIE_NAME: z.string().default('jsk_did'),
+    MEMBER_SESSION_COOKIE_NAME: z.string().default('jsk_msid'), // member portal sessions (DEC-27), separate from staff // long-lived browser id for new-device sign-in alerts
     SESSION_IDLE_MINUTES: int(30, 1), // fallback only: Settings → Society → Security → "Sign out after inactivity" wins
     SESSION_ABSOLUTE_HOURS: int(12, 1),
     COOKIE_SECURE: bool.default(false),

@@ -20,7 +20,7 @@ export function configureApp(app: INestApplication): void {
   app.use(cookieParser());
   // Sign-in endpoints: at most SIGN_IN_LIMIT_PER_15_MIN requests per IP address every 15 minutes.
   const signIn = new SignInLimit(env.SIGN_IN_LIMIT_PER_15_MIN, 15 * 60_000).middleware();
-  for (const path of ['/api/v1/auth/staff/login', '/api/v1/auth/staff/otp/verify', '/api/v1/auth/otp/resend']) app.use(path, signIn);
+  for (const path of ['/api/v1/auth/staff/login', '/api/v1/auth/staff/otp/verify', '/api/v1/auth/otp/resend', '/api/v1/auth/member/login', '/api/v1/auth/member/otp/verify']) app.use(path, signIn);
   app.useGlobalFilters(new HttpExceptionFilter());
   app.enableCors({ origin: env.CORS_ORIGINS, credentials: true });
   app.enableShutdownHooks();

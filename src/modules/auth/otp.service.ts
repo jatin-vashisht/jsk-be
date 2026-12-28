@@ -158,10 +158,11 @@ export class OtpService {
     const textIt = this.sms.enabled && !!toE164(mobile) && smsAllowed(mobile, this.env.SMS_ONLY_TO);
     const [sms, email] = await Promise.allSettled([
       textIt ? this.sms.send({ to: mobile, template: 'otp', text: otpSmsText(code, c.purpose === 'approval' ? 'approval' : 'login', minutes) }) : Promise.reject(new Error('not texted')),
-      this.sender.send({ to: ctx.destination ?? '', code, purpose: c.purpose, recipientName: ctx.recipientName ?? '', expiresInMinutes: minutes, actionText: ctx.actionText ?? undefined }),
+      ctx.destination ? this.sender.send({ to: ctx.destination, code, purpose: c.purpose, recipientName: ctx.recipientName ?? '', expiresInMinutes: minutes, actionText: ctx.actionText ?? undefined }) : Promise.reject(new Error('no email on file')),
     ]);
     if (textIt && sms.status === 'rejected') this.logger.warn(`SMS code to ${maskDestination(mobile)} failed (email still sent): ${(sms.reason as Error).message}`);
     if (email.status === 'rejected') {
+      if (sms.status !== 'fulfilled' && !ctx.destination) throw otpError(HttpStatus.UNPROCESSABLE_ENTITY, 'OTP_NO_CHANNEL', "We can't send you a code: there's no email on your record and SMS isn't available. Please ask the society office.");
       if (sms.status !== 'fulfilled') throw email.reason;
       this.logger.warn(`Email code to ${maskDestination(ctx.destination ?? '')} failed (SMS sent): ${(email.reason as Error).message}`);
     }

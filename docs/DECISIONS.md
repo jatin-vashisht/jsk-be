@@ -514,3 +514,21 @@ year to date. The owner or the super admin can pause, resume or delete a schedul
 **Why.** The library's "Scheduled reports" button was the last "not available" in the app. *A link, not an
 attachment:* report files hold member data; a link needs a sign-in, an emailed file does not.
 
+## DEC-27 · Member portal: account number + mobile + code, read-only (28 Dec 2026)
+
+**What.** `/member-login` → `POST /auth/member/login` (account number and the mobile on record; an active
+membership) sends a code by SMS (when allowed) and email (when the member has one); `POST /auth/member/otp/verify`
+opens a **member session in its own cookie** (`jsk_msid`). Members see their profile, deposit accounts and
+balances, each passbook, and their loans with the EMI schedule (`/member/me`, `/member/accounts`,
+`/member/accounts/:no/passbook`, `/member/loans`, `/member/loans/:no`). Nothing in the portal changes money or
+details; everything is checked to belong to the signed-in member. Staff and member sessions never open each other's
+pages. Sign-in attempts share the per-IP limit with staff sign-in; a deactivated member can't sign in and an open
+session ends.
+
+**Why.** PRD Q10 (portal scope) was open; the owner asked for member sign-in and for everything to work. Read-only is
+the safe first scope: members can check balances and EMIs without a visit; any change still happens at the counter.
+
+**Note for the test deployment.** A member needs an email on their record, or SMS switched on for their mobile
+(`SMS_ONLY_TO`, OWNER-ACTIONS §A2), to receive a code; demo members have neither, so add an email to one (Members →
+Edit) to try the portal. If neither channel exists the login says so ("ask the society office").
+

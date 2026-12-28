@@ -6,5 +6,5 @@ import { DepositsController } from './deposits.controller';
 import { DepositsService } from './deposits.service';
 
 /** Deposit accounts. Money moves only through the Cash module's PostingService. */
-@Module({ imports: [CashModule], controllers: [AccountsController, DepositsController], providers: [AccountsService, DepositsService], exports: [AccountsService] })
+@Module({ imports: [CashModule], controllers: [AccountsController, DepositsController], providers: [AccountsService, DepositsService], exports: [AccountsService, DepositsService] })
 export class AccountsModule {}

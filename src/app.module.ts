@@ -18,6 +18,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { DayBookModule } from './modules/daybook/daybook.module';
 import { FilesModule } from './modules/files/files.module';
 import { ReportsModule } from './modules/reports/reports.module';
+import { MemberPortalModule } from './modules/member-portal/member-portal';
 import { AuditLogModule } from './modules/audit/audit-log';
 import { HelpdeskModule } from './modules/helpdesk/helpdesk';
 import { SearchModule } from './modules/search/search';
@@ -76,6 +77,7 @@ import { HelpInfoController } from './modules/health/help-info.controller';
     NotificationsModule,
     FilesModule,
     ReportsModule,
+    MemberPortalModule,
     AuditLogModule,
     SearchModule,
     HelpdeskModule,

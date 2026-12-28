@@ -2,7 +2,7 @@ import { createTestApp, type TestApp } from './helpers/app';
 
 /** Definition of done: every endpoint is documented in Swagger with its response shape. */
 type Op = { tags?: string[]; summary?: string; security?: unknown[]; responses: Record<string, { content?: Record<string, { schema?: unknown }> }> };
-const PUBLIC = ['get /api/v1/health', 'post /api/v1/auth/staff/login', 'post /api/v1/auth/staff/otp/verify', 'post /api/v1/auth/otp/resend'];
+const PUBLIC = ['get /api/v1/health', 'post /api/v1/auth/staff/login', 'post /api/v1/auth/staff/otp/verify', 'post /api/v1/auth/otp/resend', 'post /api/v1/auth/member/login', 'post /api/v1/auth/member/otp/verify'];
 
 describe('OpenAPI document (/api/docs-json)', () => {
   let t: TestApp;

@@ -4,7 +4,7 @@ import { ENV, type Env } from '../../config/env';
 
 /** One queue for every background job (backend plan §11, decision D14: BullMQ on Redis). */
 export const QUEUE_NAME = 'jobs';
-export type JobName = 'outbox.dispatch' | 'mail.send' | 'mail.sweep' | 'daily.tick' | 'files.cleanup' | 'reports.run';
+export type JobName = 'outbox.dispatch' | 'mail.send' | 'mail.sweep' | 'daily.tick' | 'files.cleanup' | 'reports.run' | 'reports.scheduled';
 export type Processor = (job: Job) => Promise<unknown>;
 
 /** BullMQ wants plain connection options; workers need maxRetriesPerRequest = null. */

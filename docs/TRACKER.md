@@ -332,7 +332,7 @@ All under `/api/v1/dashboard`, money in **paise**. Full shapes are in Swagger (`
 | SKIP-HELP-1 | Help articles, video walkthroughs and the system-status chart stay static content in the frontend | No content management in the PRD; articles are written once | If the society wants to edit them |
 | SKIP-HELP-2 | Attachments on tickets (screenshots) | Not in the dialog | A request for it |
 | SKIP-AUDIT-1 | Tamper-evident hash chain on the audit log (backend plan, optional) | The table already refuses UPDATE / DELETE (trigger) | If the auditors ask for it |
-| SKIP-REP-1 | Scheduled reports (the library's "Scheduled reports" button) | No design (gap G11); the worker could run them | A design + who receives what |
+| SKIP-REP-1 | Scheduled reports (the library's "Scheduled reports" button) | No design (gap G11); the worker could run them | A design + who receives what **Done 28 Dec (DEC-26).** |
 | SKIP-REP-2 | TDS deducted and Form 15G/H in "Interest & TDS" (the report shows the interest credited; TDS is 0, 15G/H "Not recorded") | TDS isn't computed and 15G/H isn't captured (gap G19); interest posting itself is SKIP-DEP-3 | Society's TDS rules |
 | SKIP-REP-3 | Expense vouchers (salaries, rent, office expenses) and bank deposits/withdrawals of the society's own cash, so P&L and the balance sheet are complete | No screen for them in the PRD | A design for society expenses |
 | SKIP-REP-4 | Year-end closing entries and transfer of the surplus to the reserve fund (the balance sheet shows the running surplus) | Accounting rule for the society | Society's CA |

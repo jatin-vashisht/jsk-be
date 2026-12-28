@@ -501,3 +501,16 @@ checking before saving (and saving all or nothing) avoids half-imported files an
 **Not included: opening balances.** Bringing in existing deposit and loan balances needs an accounting decision (which
 ledger head balances the opening entries, and the cut-over date) — SKIP-MEM-11.
 
+## DEC-26 · Scheduled reports: run as the owner, tell people with a link (28 Dec 2026)
+
+**What.** Reports → Scheduled reports (`/reports/schedules`): a library report runs every day, every week (chosen
+weekday) or every month (day 1–28) at an India time. Each minute the worker runs what is due **as the person who
+scheduled it** (the report shows only what that person may see), stores the file in the export history and tells
+the chosen recipients — staff who can see reports — in the app and by email (new preference "Scheduled report
+ready"), with a link to Reports. A failed run keeps its reason on the schedule and is tried again at the next run.
+Reports that need a member or loan can't be scheduled; date-based ones use the day they run, ranges the financial
+year to date. The owner or the super admin can pause, resume or delete a schedule.
+
+**Why.** The library's "Scheduled reports" button was the last "not available" in the app. *A link, not an
+attachment:* report files hold member data; a link needs a sign-in, an emailed file does not.
+

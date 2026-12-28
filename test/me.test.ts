@@ -354,6 +354,7 @@ describe('Your account (/me)', () => {
           { code: 'overdue', label: 'Loan overdue by 30+ days', inApp: true, sms: false, email: true },
           { code: 'withdrawal', label: 'Large withdrawal (over ₹50,000)', inApp: true, sms: false, email: true },
           { code: 'summary', label: 'Daily summary at 7:00 PM', inApp: false, sms: false, email: true },
+          { code: 'report', label: 'Scheduled report ready', inApp: true, sms: false, email: true },
         ],
       });
     });

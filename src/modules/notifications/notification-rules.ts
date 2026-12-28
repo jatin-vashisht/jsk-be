@@ -21,13 +21,14 @@ export type NotifyEvent =
   | { type: 'daybook.approved'; date: IsoDate; countedById: string | null; closingPaise: number; byName: string }
   | { type: 'loans.overdue'; date: IsoDate; days: number; loans: { loanNo: string; memberName: string; daysOverdue: number }[]; guarantorLetters: number }
   | { type: 'ticket.updated'; ticketNo: string; subject: string; status: string; toStaffId: string; byName: string; comment: string | null }
-  | { type: 'ticket.raised'; ticketNo: string; subject: string; category: string; byName: string };
+  | { type: 'ticket.raised'; ticketNo: string; subject: string; category: string; byName: string }
+  | { type: 'report.scheduled_ready'; reportTitle: string; fileName: string; rows: number; label: string; staffIds: string[] };
 
 /** Built per person by the SummaryService (each person's own numbers), not by messageFor. */
 export type SummaryEvent = { type: 'summary.daily'; date: IsoDate } | { type: 'cash.summary'; date: IsoDate };
 export type OutboxEvent = NotifyEvent | SummaryEvent;
 
-export type PrefEvent = 'limit' | 'approval' | 'overdue' | 'withdrawal' | 'summary';
+export type PrefEvent = 'limit' | 'approval' | 'overdue' | 'withdrawal' | 'summary' | 'report';
 
 export type Message = {
   category: NotificationCategory;
@@ -74,6 +75,8 @@ export function messageFor(e: NotifyEvent): Message {
       return { ...base, category: 'approvals', pref: 'approval', title: 'New member waiting for approval', body: `${e.memberName} (${e.memberNo}) · registered by ${e.byName}`, link: `/members/${e.memberNo}` };
     case 'loan.awaiting_approval':
       return { ...base, category: 'approvals', pref: 'approval', title: `Loan ${e.loanNo} is waiting for approval`, body: `${e.memberName} · ${rupees(e.amountPaise)} · guarantor funds blocked by ${e.byName}`, link: `/loans/${e.loanNo}` };
+    case 'report.scheduled_ready':
+      return { ...base, category: 'system', pref: 'report', title: `Scheduled report ready: ${e.reportTitle}`, body: `${e.fileName} · ${e.rows} row${e.rows === 1 ? '' : 's'} · ${e.label}. Download it from Reports → Export history.`, link: '/reports' };
     case 'loan.top_up_requested':
       return { ...base, category: 'approvals', pref: 'approval', title: `Top-up for ${e.loanNo} is waiting for approval`, body: `${e.memberName} · ${rupees(e.amountPaise)} more · ${e.months} months · requested by ${e.byName}`, link: `/loans/${e.loanNo}/top-up` };
     case 'loan.decided':
@@ -135,6 +138,8 @@ export function audienceOf(e: NotifyEvent): Audience {
       return { permission: 'loans.approve' };
     case 'loan.top_up_requested':
       return { permission: 'superadmin', except: [e.byStaffId] };
+    case 'report.scheduled_ready':
+      return { staffIds: e.staffIds };
     case 'loan.decided':
       return { staffIds: e.toStaffId ? [e.toStaffId] : [] };
     case 'withdrawal.held':

@@ -20,5 +20,6 @@ export const NOTIFICATION_EVENTS: { code: string; label: (c: Context) => string;
   { code: 'overdue', label: () => 'Loan overdue by 30+ days', defaults: { inApp: true, sms: false, email: true } },
   { code: 'withdrawal', label: (c) => `Large withdrawal (over ${rupees(c.withdrawalApprovalAbovePaise)})`, defaults: { inApp: true, sms: false, email: true } },
   { code: 'summary', label: () => 'Daily summary at 7:00 PM', defaults: { inApp: false, sms: false, email: true } },
+  { code: 'report', label: () => 'Scheduled report ready', defaults: { inApp: true, sms: false, email: true } },
 ];
 export const NOTIFICATION_EVENT_CODES = NOTIFICATION_EVENTS.map((e) => e.code);

@@ -74,7 +74,7 @@ retention on the chosen plan, or keep a nightly `pg_dump` to S3.
 |---|---|---|
 | O1 | **New EC2** (section 1) and an `ssh jsk` entry for it | ✅ Done 27 Dec |
 | O2 | **Neon project** in AWS Singapore, Postgres 16. Put its connection string in `jsk-crm/secrets/neon.env` as `DATABASE_URL=…`; I copy the file to the server without opening it | ✅ Done 27 Dec: created through the Neon MCP at the owner's request (`jsk-crm`, curly-surf-58108122) |
-| O3 | **File storage:** an S3 bucket in Mumbai plus an EC2 role that can use it ([`AWS-SETUP.md`](AWS-SETUP.md)), or files on the EC2's disk for this test | EC2 disk for the test (`/opt/jsk-be/storage`) |
+| O3 | **File storage:** an S3 bucket in Mumbai the app can use ([`AWS-SETUP.md`](AWS-SETUP.md)) | **Done 28 Dec (DEC-29):** bucket `jsk-crm-prod-files` (Mumbai, private, versioned, encrypted); the server uses IAM user `jsk-crm-files`, limited to that bucket |
 | O4 | Sender address: JSK emails come from the existing Brevo account's verified sender unless you want another | ✅ The owner's Brevo account (API key from the owner, 27 Dec); Brevo shows a brevosend.com address with the owner's Gmail as reply-to until a domain is set up |
 | O5 | `FIELD_ENCRYPTION_KEY`: I generate it on the server; you keep a copy in a password manager | ✅ Generated on the server; copy in `jsk-crm/secrets/jsk-server.env`. If it is lost, the stored Aadhaar, PAN and bank numbers can't be read |
 

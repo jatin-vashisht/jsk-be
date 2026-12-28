@@ -17,6 +17,18 @@ const STATUS_CODES: Partial<Record<number, string>> = {
   429: 'TOO_MANY_REQUESTS',
 };
 
+/** Stack plus the chain of causes (Drizzle wraps the driver error, e.g. a pool timeout, as `cause`). Logs only. */
+function describe(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  let out = e.stack ?? e.message;
+  let c: unknown = e.cause;
+  for (let i = 0; c && i < 5; i++, c = (c as { cause?: unknown }).cause) {
+    const code = (c as { code?: unknown }).code;
+    out += `\nCaused by: ${c instanceof Error ? c.message : String(c)}${code ? ` (${String(code)})` : ''}`;
+  }
+  return out;
+}
+
 /** Turns every thrown error into the standard `{ code, message, fieldErrors? }` body. */
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -25,7 +37,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
     const res = host.switchToHttp().getResponse<Response>();
     const { status, body } = this.toBody(exception);
-    if (status >= 500) this.logger.error(exception instanceof Error ? exception.stack : String(exception));
+    if (status >= 500) this.logger.error(describe(exception));
     res.status(status).json(body);
   }
 

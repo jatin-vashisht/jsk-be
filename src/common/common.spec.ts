@@ -44,6 +44,17 @@ describe('HttpExceptionFilter: every error has the same shape', () => {
     expect(filtered(new Error('password=hunter2 at db.ts:12'))).toEqual({ status: 500, body: { code: 'INTERNAL', message: 'Something went wrong. Please try again.' } });
   });
 
+  it('logs the underlying cause of an unexpected error (e.g. the database driver message behind "Failed query")', () => {
+    const logged: string[] = [];
+    const res = { status: () => res, json: () => undefined };
+    const filter = new HttpExceptionFilter();
+    (filter as unknown as { logger: { error: (m: string) => void } }).logger = { error: (m) => logged.push(m) };
+    const err = new Error('Failed query: select 1', { cause: Object.assign(new Error('timeout exceeded when trying to connect'), { code: 'ETIMEDOUT' }) });
+    filter.catch(err, { switchToHttp: () => ({ getResponse: () => res }) } as never);
+    expect(logged[0]).toContain('Failed query: select 1');
+    expect(logged[0]).toContain('Caused by: timeout exceeded when trying to connect (ETIMEDOUT)');
+  });
+
   it('has ready-made common errors', () => {
     expect(filtered(Errors.notFound('Member')).body).toEqual({ code: 'NOT_FOUND', message: 'Member not found.' });
     expect(filtered(Errors.forbidden()).status).toBe(403);

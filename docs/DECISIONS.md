@@ -541,3 +541,28 @@ was already optional.
 
 **Why.** Owner's instruction: not every applicant comes through an existing member. The bye-law check (introducer a
 member for 3+ years) is still shown as a hint when an introducer is picked.
+
+## DEC-29 · Live uploads and report files go to S3 (28 Dec 2026)
+
+**What.** Bucket `jsk-crm-prod-files` in Mumbai (ap-south-1), set up as [`AWS-SETUP.md`](AWS-SETUP.md) §1.1 plans:
+all public access blocked, ACLs off, versioning on, SSE-S3 encryption, HTTPS-only bucket policy. Clean-up rules:
+`exports/` (report CSVs) expire after 90 days (old versions after 7), `health/` (storage-check probes) after 1 day,
+unfinished uploads after 7 days. `kyc/`, `loans/` and `staff/` are never expired. The server reaches it as IAM user
+`jsk-crm-files` (put/get/delete on the bucket's objects, list on the bucket, nothing else); its key is only in the
+server's `.env` and the owner's local `secrets/aws-s3.env`.
+
+**Why.** Owner's instruction. The server's disk had no backup; S3 keeps versions, survives the server, and costs a
+few rupees a month at this size. An **IAM user key rather than an EC2 role** because the EC2 runs in a different AWS
+account from the bucket (AWS-SETUP §1.2 option B). Nothing had been uploaded yet, so there were no files to move.
+
+## DEC-30 · The live database was reset to a clean start (28 Dec 2026)
+
+**What.** On the owner's instruction every member, account, loan, transaction, journal entry, day book, notification,
+ticket, report run, file record and audit entry was removed, along with the 11 demo staff. Kept: the two super
+admins (`krishna.v`, `jatin.v`) with their passwords, and all configuration (branches, roles and permissions,
+deposit and loan schemes, limit rules, ledger heads, society settings). Member, receipt and voucher numbers start
+again from the beginning. A full copy from just before is kept as Neon branch `backup-before-cleanup-2026-12-28`.
+
+**Why.** The demo data had served its purpose; the CRM is being shared with other testers, who should start from
+an empty register.
+

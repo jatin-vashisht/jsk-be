@@ -42,7 +42,7 @@ retention on the chosen plan, or keep a nightly `pg_dump` to S3.
 
 | What | State today | What it needs |
 |---|---|---|
-| Member portal login (member ID + mobile + SMS code) | **Not built** (SKIP-AUTH-5). The frontend has only a mock login screen; the portal screens (`/member`) don't exist and need design (PRD §5.3) | An SMS provider and DLT |
+| Member portal login (account no + mobile + code) | **Built 28 Dec (DEC-27).** Read-only: balances, passbooks, loans and EMI schedules. The code goes by email when the member has one on record, and by SMS once SMS is switched on for their number | Members need an email on record until SMS is live; SMS needs the sandbox steps (OWNER-ACTIONS §A2) and, for normal delivery, DLT |
 | Member SMS: receipts, EMI reminders, guarantor notices, welcome message | Not built (SKIP-NOTIF-1, SKIP-CASH-1, SKIP-MEM-9, SKIP-LOAN-2) | The same DLT registration |
 
 **DLT (TRAI rule for SMS to Indian numbers):**

@@ -40,6 +40,13 @@ server: AWS accepted the key and refused delivery only because of the account's 
    `{#var#} is your Jai Shri Vishnu Society sign-in code. It expires in {#var#} minutes. Do not share it with anyone.`
    (and the same with "approval code"). Until then the international route works (random sender, higher price).
 
+### A3. Try the member portal (28 Dec 2026)
+
+Demo members have made-up mobiles and no email, so none of them can receive a code yet. To try it: as the super
+admin, open a member → Edit → put **your** email on the member, then go to `/member-login` and enter that member's
+account number and the mobile shown on their profile. The code arrives by email. (Once SMS is on for your number,
+set your own mobile on a member instead.)
+
 ## B. Decisions I took on your instruction (go with the suggested approaches); confirm or change
 
 All are written up with the reasons in [`DECISIONS.md`](DECISIONS.md):
@@ -53,6 +60,13 @@ All are written up with the reasons in [`DECISIONS.md`](DECISIONS.md):
 | DEC-12 | Reports as CSV, each file kept in S3 `exports/`, every export audited |
 | DEC-13 | Help-desk tickets are answered **inside the app by the super admin** (not a vendor desk) |
 | DEC-14, DEC-15 | Search with plain SQL scoped by permission; Audit Log for the super admin only |
+| DEC-21 | Aadhaar is checked **in person** (originals + uploaded copy); the fake "verify with OTP" step is gone |
+| DEC-22 | The menu and every page follow the signed-in person's permissions |
+| DEC-23 | Sign-in and approval codes go by **SMS and email together**; either one arriving is enough (AWS End User Messaging) |
+| DEC-24 | Deactivating a member settles everything at once: interest to date, FD premature rate, one payout, accounts closed; super admin with a code |
+| DEC-25 | CSV import of members: all-or-nothing, every row checked first, members arrive as active with KYC pending; no balances imported (SKIP-MEM-11) |
+| DEC-26 | Scheduled reports: daily / weekly / monthly at a set India time, the file goes to chosen staff by in-app notice and email |
+| DEC-27 | Member portal: account number + mobile + code; read-only balances, passbooks and loans |
 
 ## C. Questions for the society (business rules)
 

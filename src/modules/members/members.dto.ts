@@ -139,7 +139,7 @@ export const registerMemberSchema = z
     membershipType: z.enum(MEMBERSHIP_TYPES, { error: 'Choose a membership type' }),
     admissionDate: z.string({ error: 'Enter the date of admission' }).refine(isRealDate, 'Enter the date of admission'),
     branch: z.string().trim().toUpperCase().optional().describe("Branch code (form options); the staff member's branch when left out"),
-    introducer: z.string({ error: 'Pick the member who introduced them' }).trim().regex(/^10\d{4,}$/, 'Pick the member who introduced them').describe('Account number of an active member'),
+    introducer: z.string().trim().regex(/^(10\d{4,})?$/, 'Pick the member who introduced them').optional().describe('Account number of an active member who introduced them (optional: blank or left out means none)'),
     compulsoryDepositPaise: z.number({ error: 'Enter the monthly deposit' }).int().min(100, 'Enter the monthly deposit').multipleOf(100, 'Whole rupees only').describe('Compulsory deposit the member pays every month'),
     registrationFeePaise: fee,
     monthlyDepositPaise: fee,

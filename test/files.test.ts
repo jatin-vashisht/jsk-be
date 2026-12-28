@@ -247,5 +247,5 @@ describe('Files and documents', () => {
     } finally {
       await onS3.close();
     }
-  });
+  }, 90_000); // boots a second app on the S3 driver inside the test, which is slow while other test files run
 });

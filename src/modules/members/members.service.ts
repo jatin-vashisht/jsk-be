@@ -114,8 +114,9 @@ export class MembersService {
     input.nominees.forEach((x, i) => {
       if (ageOn(x.dateOfBirth, today) < 18 && !x.guardianName) errors[`nominees.${i}.guardianName`] = 'Enter a guardian — the nominee is under 18';
     });
-    const [introducer] = await this.db.select().from(members).where(eq(members.memberNo, input.introducer)).limit(1);
-    if (!introducer || introducer.status !== 'active') errors.introducer = introducer ? `${introducer.fullName} isn't an active member` : `No member ${input.introducer}`;
+    // The introducer is optional (owner, 28 Dec 2026); when given it must be an active member.
+    const [introducer] = input.introducer ? await this.db.select().from(members).where(eq(members.memberNo, input.introducer)).limit(1) : [];
+    if (input.introducer && (!introducer || introducer.status !== 'active')) errors.introducer = introducer ? `${introducer.fullName} isn't an active member` : `No member ${input.introducer}`;
     const [branch] = input.branch ? await this.db.select({ id: branches.id }).from(branches).where(eq(branches.code, input.branch)).limit(1) : [{ id: actor.staff.branchId }];
     if (!branch) errors.branch = 'Select branch';
     if (Object.keys(errors).length) throw new FieldErrors(errors);
@@ -181,7 +182,7 @@ export class MembersService {
           upiId: input.upiId,
           membershipType: input.membershipType,
           sharesApplied: 0,
-          introducerMemberId: introducer.id,
+          introducerMemberId: introducer?.id ?? null,
           compulsoryMonthlyPaise: input.compulsoryDepositPaise,
           ...amounts,
           status: 'pending_approval',
@@ -210,7 +211,7 @@ export class MembersService {
           module: 'members',
           actor: this.actor(actor),
           record: { type: 'member', id: no },
-          after: { memberNo: no, fullName: input.fullName, aadhaar: `XXXX XXXX ${input.aadhaar.slice(-4)}`, membershipType: input.membershipType, introducer: input.introducer, nominees: input.nominees.length },
+          after: { memberNo: no, fullName: input.fullName, aadhaar: `XXXX XXXX ${input.aadhaar.slice(-4)}`, membershipType: input.membershipType, introducer: input.introducer || null, nominees: input.nominees.length },
           request: meta,
         },
         tx,

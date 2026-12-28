@@ -532,3 +532,12 @@ the safe first scope: members can check balances and EMIs without a visit; any c
 (`SMS_ONLY_TO`, OWNER-ACTIONS §A2), to receive a code; demo members have neither, so add an email to one (Members →
 Edit) to try the portal. If neither channel exists the login says so ("ask the society office").
 
+
+## DEC-28 · The introducer is optional on registration (28 Dec 2026)
+
+**What.** "Introduced by (existing member)" may be left blank on the registration form and in `POST /members`
+(left out or `""` = none). When one is given it must still be an active member. The introducer's declaration upload
+was already optional.
+
+**Why.** Owner's instruction: not every applicant comes through an existing member. The bye-law check (introducer a
+member for 3+ years) is still shown as a hint when an introducer is picked.

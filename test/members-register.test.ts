@@ -37,6 +37,18 @@ describe('Register a member', () => {
     introducer = (await factories(t.db, ref).member({ name: 'Mohan Lal Saini' })).memberNo; // 101001
   });
 
+  it('an introducer is optional: left out or blank, the member registers with none; a wrong one is still refused', async () => {
+    const { introducer: _omit, ...withoutIntroducer } = valid();
+    const a = await post(withoutIntroducer).expect(201);
+    expect(a.body.member.introducer).toBeNull();
+    const profile = await t.request().get(`/api/v1/members/${a.body.member.memberNo}`).set('Cookie', cookie).expect(200);
+    expect(profile.body.introducer).toBeNull();
+    const b = await post(valid({ introducer: '', aadhaar: '234567890124', mobile: '9811111112', pan: 'ABCDE1235F' })).expect(201);
+    expect(b.body.member.introducer).toBeNull();
+    const c = await post(valid({ introducer: '109999', aadhaar: '234567890125', mobile: '9811111113', pan: 'ABCDE1236F' })).expect(400);
+    expect(c.body.fieldErrors.introducer).toBe('No member 109999');
+  });
+
   it('registers the applicant (pending approval, KYC pending) and takes the registration receipt with it', async () => {
     const { body } = await post(valid()).expect(201);
     expect(body.member).toMatchObject({

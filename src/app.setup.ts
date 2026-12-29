@@ -17,6 +17,13 @@ export function configureApp(app: INestApplication): void {
   if (env.TRUST_PROXY_HOPS > 0) express.set('trust proxy', env.TRUST_PROXY_HOPS);
   app.setGlobalPrefix('api/v1');
   app.use(helmet());
+  // Every reply is one person's data: never cached or shared by a proxy or the browser. Without this Vercel's edge
+  // added "public, max-age=0, must-revalidate" and held some identical GETs (searches stuck on "Searching…").
+  express.set('etag', false);
+  app.use((_req: unknown, res: { setHeader(n: string, v: string): void }, next: () => void) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   app.use(cookieParser());
   // Sign-in endpoints: at most SIGN_IN_LIMIT_PER_15_MIN requests per IP address every 15 minutes.
   const signIn = new SignInLimit(env.SIGN_IN_LIMIT_PER_15_MIN, 15 * 60_000).middleware();

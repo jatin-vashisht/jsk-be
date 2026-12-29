@@ -566,3 +566,13 @@ again from the beginning. A full copy from just before is kept as Neon branch `b
 **Why.** The demo data had served its purpose; the CRM is being shared with other testers, who should start from
 an empty register.
 
+
+## DEC-31 · API replies are never cacheable: `Cache-Control: no-store`, no ETags (29 Dec 2026)
+
+**What.** Every API reply carries `Cache-Control: no-store`, and Express ETags are off.
+
+**Why.** The API sent no cache header, so Vercel's edge (which forwards `/api/v1/*` to the EC2) filled in
+`public, max-age=0, must-revalidate`: one person's member list, balances or KYC data marked as shareable, with
+ETags and `Vary: Origin` only (not the session cookie). While testing the live registration form, some repeated
+identical searches never reached the server and the member picker stayed on "Searching…". `no-store` is the
+correct header for private data in any case and tells every proxy not to cache, hold or share the reply.

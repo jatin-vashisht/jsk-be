@@ -15,6 +15,14 @@ describe('GET /api/v1/health', () => {
     expect(res.body).toMatchObject({ code: 'NOT_FOUND', message: expect.any(String) });
   });
 
+  it('marks every API reply as not cacheable and sends no ETag (Vercel must never cache, hold or share a reply)', async () => {
+    for (const path of ['/api/v1/health', '/api/v1/no-such-route']) {
+      const r = await t.request().get(path);
+      expect(r.headers['cache-control']).toBe('no-store');
+      expect(r.headers.etag).toBeUndefined();
+    }
+  });
+
   it('sets basic security headers', async () => {
     const res = await t.request().get('/api/v1/health');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
